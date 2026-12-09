@@ -9,7 +9,7 @@ An interactive scenario-planning application for a Public Distribution System de
 - Validates the month and depot against the supplied Excel data.
 - Assigns shops to the nearest active depot, then reassigns shops from overloaded depots when the configured rules permit it.
 - Displays depot capacity, utilization, shop assignments, reassignments, and an interactive map.
-- Exports scenario metadata and detailed results to an Excel workbook.
+- Exports scenario metadata and detailed results to an Excel workbook and pdf.
 
 ## Run locally
 
