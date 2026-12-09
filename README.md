@@ -31,7 +31,3 @@ An interactive scenario-planning application for a Public Distribution System de
 ## Scope boundary
 
 This is a planning simulation, not an operational control system. It uses deterministic Python calculations; no LLM calculates allocations or capacity. The prompt interface is deliberately constrained and declines irrelevant questions. The project rules are documented in `docs/model_rules.md`; they are not official government policy.
-
-## Resume-safe description
-
-> Built a Python and Streamlit PDS network-resilience simulator using monthly demand, depot capacities, and baseline clusters. Implemented capacity-constrained shop reassignment, geospatial scenario visualization, utilization analysis, and auditable Excel scenario exports for depot-disruption planning.
