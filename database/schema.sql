@@ -1,0 +1,65 @@
+-- PDS network reference database (SQLite 3).
+-- Built from data/raw by scripts/build_database.py. Do not edit the .db file by hand.
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE depot (
+    depot_code   TEXT PRIMARY KEY,
+    name         TEXT NOT NULL UNIQUE,
+    location     TEXT NOT NULL,
+    latitude     REAL NOT NULL CHECK (latitude BETWEEN -90 AND 90),
+    longitude    REAL NOT NULL CHECK (longitude BETWEEN -180 AND 180),
+    capacity_kg  REAL NOT NULL CHECK (capacity_kg > 0),
+    sort_order   INTEGER NOT NULL UNIQUE
+) STRICT;
+
+CREATE TABLE shop (
+    shop_id                TEXT PRIMARY KEY,
+    epos_id                TEXT UNIQUE,
+    latitude               REAL NOT NULL CHECK (latitude BETWEEN -90 AND 90),
+    longitude              REAL NOT NULL CHECK (longitude BETWEEN -180 AND 180),
+    existing_depot_code    TEXT NOT NULL REFERENCES depot (depot_code),
+    source_mean_demand_kg  REAL NOT NULL,   -- as supplied; misaligned, kept for audit only
+    source_row             INTEGER NOT NULL UNIQUE
+) STRICT;
+
+CREATE TABLE monthly_demand (
+    shop_id    TEXT NOT NULL REFERENCES shop (shop_id),
+    period     TEXT NOT NULL CHECK (period GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]'),
+    demand_kg  REAL NOT NULL CHECK (demand_kg >= 0),
+    PRIMARY KEY (shop_id, period)
+) STRICT, WITHOUT ROWID;
+
+CREATE INDEX idx_monthly_demand_period ON monthly_demand (period);
+
+CREATE TABLE road_distance_sample (
+    epos_id           TEXT NOT NULL,
+    depot_code        TEXT NOT NULL REFERENCES depot (depot_code),
+    straight_line_km  REAL NOT NULL CHECK (straight_line_km > 0),
+    road_km           REAL NOT NULL CHECK (road_km > 0),
+    PRIMARY KEY (epos_id, depot_code)
+) STRICT;
+
+CREATE TABLE source_file (
+    file_name  TEXT PRIMARY KEY,
+    sha256     TEXT NOT NULL,
+    row_count  INTEGER NOT NULL,
+    role       TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE data_finding (
+    finding_id  TEXT PRIMARY KEY,
+    severity    TEXT NOT NULL CHECK (severity IN ('high', 'medium', 'low', 'pass')),
+    title       TEXT NOT NULL,
+    evidence    TEXT NOT NULL,
+    resolution  TEXT NOT NULL
+) STRICT;
+
+CREATE VIEW v_shop_mean_demand AS
+SELECT shop_id, AVG(demand_kg) AS mean_demand_kg, MAX(demand_kg) AS peak_demand_kg
+FROM monthly_demand
+GROUP BY shop_id;
+
+CREATE VIEW v_monthly_total AS
+SELECT period, SUM(demand_kg) AS demand_kg, COUNT(*) AS shops
+FROM monthly_demand
+GROUP BY period;

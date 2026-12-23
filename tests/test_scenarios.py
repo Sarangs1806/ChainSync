@@ -1,0 +1,146 @@
+from io import BytesIO
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from pds_resilience.exact import InfeasiblePlanError
+from pds_resilience.reports import plan_workbook, scenario_pdf, scenario_workbook
+from pds_resilience.request import parse_request
+from pds_resilience.scenario import Response, monthly_analysis, run_scenario
+from pds_resilience.siting import analyse_cluster_count, elbow_point, propose_sites, site_table
+from pds_resilience.state import StateStore
+from pds_resilience.validation import (
+    PHASE4_MONTHLY_MOVES,
+    phase4_monthly_moves,
+    phase4_pair_first,
+    reproduction_table,
+)
+
+
+@pytest.mark.parametrize("code", ["CNK", "CSK", "TKD", "KYD", "VDK", "TSY"])
+def test_reclustering_empties_the_closed_depot_and_moves_only_its_shops(network, baseline, code):
+    result = run_scenario(network, baseline, "mean", (code,))
+    closed = network.depot_codes.index(code)
+    assert (result.plan.assignment != closed).all()
+    assert result.plan.feasible
+    moved = result.plan.moved_from(baseline)
+    assert (baseline.assignment[moved] == closed).all()
+    assert result.moved == result.displaced
+
+
+def test_transfer_can_overload_and_reoptimising_cannot(network, baseline):
+    transfer = run_scenario(
+        network, baseline, "mean", ("CSK",), Response.TRANSFER, transfer_to="TKD"
+    )
+    best = run_scenario(network, baseline, "mean", ("CSK",), Response.REOPTIMISE)
+    cluster = run_scenario(network, baseline, "mean", ("CSK",))
+    assert transfer.plan.overloaded == ("TKD",)
+    assert best.plan.feasible
+    assert best.plan.direct_km <= cluster.plan.direct_km
+
+
+def test_impossible_closure_is_reported(network, baseline):
+    closed = ("CNK", "KYD", "VDK")
+    with pytest.raises(InfeasiblePlanError):
+        run_scenario(network, baseline, "mean", closed, Response.REOPTIMISE)
+    fallback = run_scenario(network, baseline, "mean", closed)
+    assert not fallback.plan.feasible
+    assert fallback.plan.loads.sum() == pytest.approx(network.mean_demand.sum())
+
+
+def test_transfer_needs_an_open_receiver(network, baseline):
+    with pytest.raises(ValueError, match="must be open"):
+        run_scenario(network, baseline, "mean", ("CSK",), Response.TRANSFER, transfer_to="CSK")
+
+
+def test_monthly_analysis(network, baseline):
+    table, results = monthly_analysis(network, baseline)
+    assert len(table) == 12
+    assert table["feasible"].all()
+    assert np.allclose(table["stability"], 1 - table["moved_shops"] / 964)
+    pairs = len(baseline.pairing.pairs)
+    assert (table["pairs"] == pairs + table["pairs_created"] - table["pairs_broken"]).all()
+    quiet = table[table["baseline_peak_utilisation"] <= 1]
+    assert (quiet["moved_shops"] == 0).all()
+    assert set(results) == set(network.periods)
+
+
+def test_phase4_files_are_reproduced(network):
+    assert reproduction_table(network)["matches"].all()
+    six = phase4_pair_first(network, network.source_mean_demand)
+    for period, moves in PHASE4_MONTHLY_MOVES.items():
+        assert phase4_monthly_moves(network, six.assignment, network.demand(period)) == moves
+
+
+def test_elbow_rule_on_a_known_curve():
+    assert elbow_point(np.arange(1.0, 7.0), np.array([100.0, 40.0, 15.0, 11.0, 8.0, 6.0])) == 3
+
+
+def test_cluster_count_never_recommends_too_little_capacity(network, config):
+    analysis = analyse_cluster_count(network, network.mean_demand, config)
+    assert analysis.minimum_for_capacity == 5
+    assert analysis.recommended >= 5
+    assert analysis.table["total_km"].is_monotonic_decreasing
+
+
+@pytest.mark.parametrize("k", [5, 7])
+def test_sites_fit_and_beat_the_present_network(network, config, baseline, k):
+    plan = propose_sites(network, network.mean_demand, k, config)
+    assert plan.converged
+    assert (plan.loads <= config.new_site_capacity_kg * (1 + 1e-6)).all()
+    assert plan.direct_km < baseline.direct_km
+    table = site_table(plan, network)
+    assert table["shops"].sum() == 964
+    assert table["latitude"].is_monotonic_decreasing
+
+
+def test_too_few_sites_are_refused(network, config):
+    with pytest.raises(InfeasiblePlanError):
+        propose_sites(network, network.mean_demand, 4, config)
+
+
+@pytest.mark.parametrize(
+    ("text", "closed", "period"),
+    [
+        ("Close CSK in August", ("CSK",), "2025-08"),
+        ("We may shut CRO South and Vadakara in Sept", ("CSK", "VDK"), "2024-09"),
+        ("shutdown Quilandy", ("KYD",), None),
+        ("February demand", (), "2025-02"),
+        ("close TSO Kozhikode in May", ("TKD",), "2025-05"),
+        ("close tamarind thamarassery, average month", ("TSY",), "mean"),
+    ],
+)
+def test_requests_are_understood(network, text, closed, period):
+    request = parse_request(text, network)
+    assert request.problem is None
+    assert (request.closed, request.period) == (closed, period)
+
+
+@pytest.mark.parametrize("text", ["", "Who won the cricket?", "Close the depot in August"])
+def test_unclear_requests_ask_for_more(network, text):
+    assert parse_request(text, network).problem
+
+
+def test_reports_open_and_agree_with_the_plan(network, baseline):
+    result = run_scenario(network, baseline, "2025-08", ("CSK",), name="CSK closed")
+    assert scenario_pdf(result).startswith(b"%PDF")
+    moved = pd.read_excel(BytesIO(scenario_workbook(result)), sheet_name="Moved shops")
+    assert len(moved) == result.moved
+    shops = pd.read_excel(BytesIO(plan_workbook(baseline)), sheet_name="Shops")
+    assert shops["Demand kg"].sum() == pytest.approx(network.mean_demand.sum())
+
+
+def test_state_store(tmp_path, network, baseline):
+    store = StateStore(tmp_path / "state.db")
+    store.save_scenario(run_scenario(network, baseline, "mean", ("CSK",), name="Trial"))
+    saved = store.saved_scenarios()
+    assert saved["name"].tolist() == ["Trial"]
+    store.delete_scenarios(saved["id"].tolist())
+    assert store.saved_scenarios().empty
+
+    assert store.record_sale("11KYD001", "2025-08", 40, opening_kg=100) == 60
+    with pytest.raises(ValueError, match="Only 60 kg"):
+        store.record_sale("11KYD001", "2025-08", 61, opening_kg=100)
+    store.undo_last_sale("11KYD001", "2025-08")
+    assert store.sales("11KYD001", "2025-08").empty

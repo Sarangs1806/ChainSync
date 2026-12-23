@@ -1,14 +1,13 @@
-# Environments
 .venv/
-env/
-
-# Caches and temporary files
 __pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
 .pytest_cache/
-tmp/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.streamlit/secrets.toml
+runtime/
 .DS_Store
-
-# Generated reports and exports
-output/
-*.pdf
-*.xlsx

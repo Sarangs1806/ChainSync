@@ -1,0 +1,18 @@
+Copyright (c) 2026 Sarang S. All rights reserved.
+
+This software, its source code and its documentation (the "Work") are protected by copyright.
+
+No part of the Work may be copied, modified, published, distributed, sublicensed or sold without
+prior written permission from the copyright holder, except where the law allows it.
+
+Permission is granted to view the Work, and to run unmodified copies of it, for academic review and
+examination.
+
+This licence covers the software and its documentation. It does not claim ownership of the
+demand, depot and shop records in the "data" directory, which remain subject to the terms of their
+original sources. Third-party components keep their own licences; see THIRD_PARTY_NOTICES.md.
+
+THE WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
+LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN
+NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM
+THE WORK OR ITS USE.

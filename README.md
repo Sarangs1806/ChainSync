@@ -1,37 +1,125 @@
-# PDS Supply Chain Resilience Platform
+# PDS Resilience Platform
 
-An interactive scenario-planning application for a Public Distribution System depot network. It uses the supplied monthly shop demand, depot capacity, and baseline clustering workbooks to simulate depot closures and produce auditable shop reassignments.
+A planning tool for the Public Distribution System (PDS) in Kozhikode district, Kerala. It assigns 964
+ration shops to 6 depots so that delivery distance is short and no depot exceeds its capacity, and
+shows what happens when a depot closes, demand changes or new depots are built.
+
+![Depot assignment page](docs/images/assignment.png)
 
 ## What it does
 
-- Loads 964-shop monthly-demand data, six-depot capacity data, and baseline cluster data.
-- Accepts a constrained natural-language request such as **“Close CSK in August.”**
-- Validates the month and depot against the supplied Excel data.
-- Assigns shops to the nearest active depot, then reassigns shops from overloaded depots when the configured rules permit it.
-- Displays depot capacity, utilization, shop assignments, reassignments, and an interactive map.
-- Exports scenario metadata and detailed results to an Excel workbook.
+| Page | Question it answers |
+|---|---|
+| Overview | Which depot should supply each shop, and how full is each depot? |
+| Depot assignment | How do the existing, nearest, penalty and exact plans compare, and what does a more even load cost? |
+| Depot sites | Where should depots be, and how many are needed? |
+| Depot closures | Where do the shops go when a depot closes? |
+| Monthly demand | Does the plan hold in every month? |
+| Shops and stock | Which depot supplies this shop, and how much stock is left this month? |
+| Data and checks | What was found in the source data, and do the earlier results reproduce? |
+| Method | The equations, defaults, limits and references |
 
-## Run locally
+Plans can be downloaded as Excel workbooks, and closure scenarios as PDF reports.
 
-1. Install Python 3.11 or later.
-2. In this directory, create and activate a virtual environment:
+## Results on mean monthly demand
 
-   ```powershell
-   py -m venv .venv
-   .\.venv\Scripts\Activate.ps1
-   ```
+| Plan | Direct distance | Fullest depot |
+|---|---:|---:|
+| Existing assignment | 11,346 km | 143% |
+| Nearest depot, capacity ignored | 8,709 km | 141% |
+| **Penalty heuristic** | **9,083 km** | **100%** |
+| Exact optimum | 9,012 km | 100% |
 
-3. Install dependencies and start the app:
+Some of these figures differ from the thesis, and two points in the source data need confirmation.
+Read [docs/VALIDATION.md](docs/VALIDATION.md) before quoting them.
 
-   ```powershell
-   pip install -r requirements.txt
-   streamlit run app.py
-   ```
+## Run it
 
-## Scope boundary
+Python 3.11 or later is required.
 
-This is a planning simulation, not an operational control system. It uses deterministic Python calculations; no LLM calculates allocations or capacity. The prompt interface is deliberately constrained and declines irrelevant questions. The project rules are documented in `docs/model_rules.md`; they are not official government policy.
+Windows:
 
-## Resume-safe description
+```
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+streamlit run streamlit_app.py
+```
 
-> Built a Python and Streamlit PDS network-resilience simulator using monthly demand, depot capacities, and baseline clusters. Implemented capacity-constrained shop reassignment, geospatial scenario visualization, utilization analysis, and auditable Excel scenario exports for depot-disruption planning.
+macOS or Linux:
+
+```
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+streamlit run streamlit_app.py
+```
+
+Then open http://localhost:8501. The database is included, so no other setup is needed. The
+background map needs an internet connection; everything else works offline.
+
+`requirements-lock.txt` lists the exact versions the project was tested with on Python 3.13.
+
+## Folder structure
+
+```
+streamlit_app.py        Entry point and navigation
+app_pages/              One file per page
+src/pds_resilience/     Planning engine, independent of the interface
+    geo, network        Distances and the network model
+    assignment, exact   Penalty heuristic and integer programme
+    pairing, planning   Delivery pairing and plan measures
+    siting              Constrained k-means
+    scenario, tradeoff  Closures, monthly demand and trade-off curves
+    database, quality   Database build and data checks
+    validation          Reproduction of the Phase 4 results
+    reports/, ui/       Excel and PDF exports, charts and maps
+data/raw/               Source workbooks
+data/pds_network.db     Database built from them
+database/schema.sql     Database definition
+scripts/                Database build command
+tests/                  Automated tests
+docs/                   Method, validation and data dictionary
+```
+
+## Use the engine from Python
+
+After `pip install -e .`:
+
+```python
+from pds_resilience.config import PlannerConfig
+from pds_resilience.database import load_network
+from pds_resilience.planning import Method, make_plan
+from pds_resilience.scenario import Response, run_scenario
+
+network = load_network()
+baseline = make_plan(network, Method.HEURISTIC, PlannerConfig())
+closure = run_scenario(network, baseline, "2025-01", closed=("CSK",), response=Response.RECLUSTER)
+
+print(f"{closure.moved} shops move, {closure.extra_direct_km:+,.0f} km")
+```
+
+## Develop
+
+```
+pip install -e ".[dev]"
+pytest
+ruff check .
+mypy
+```
+
+To use new data, replace the workbooks in `data/raw/`, keep the column names, and run
+`python scripts/build_database.py`.
+
+## Documents
+
+- [Method](docs/METHODOLOGY.md)
+- [Validation and differences from the thesis](docs/VALIDATION.md)
+- [Data dictionary](docs/DATA_DICTIONARY.md)
+- [Changelog](CHANGELOG.md)
+- [Third-party notices](THIRD_PARTY_NOTICES.md)
+
+## Licence and citation
+
+Copyright © 2026 Sarang S. All rights reserved. See [LICENSE](LICENSE). To cite the software, use
+[CITATION.cff](CITATION.cff).

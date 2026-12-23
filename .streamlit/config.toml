@@ -1,0 +1,23 @@
+[server]
+headless = true
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+baseRadius = "0.5rem"
+showWidgetBorder = true
+
+[theme.light]
+primaryColor = "#1757AC"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F3F6FA"
+textColor = "#191919"
+borderColor = "#DDE3EB"
+
+[theme.dark]
+primaryColor = "#6AABF1"
+backgroundColor = "#191919"
+secondaryBackgroundColor = "#242628"
+textColor = "#EFEFEF"
+borderColor = "#3A3D41"

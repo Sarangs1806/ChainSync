@@ -1,0 +1,23 @@
+# Changelog
+
+## 1.0.0 (2026-12-23)
+
+First complete release, rebuilt from the Phase 4 scripts and the earlier web app.
+
+### Added
+
+- SQLite database built from the source workbooks, with automatic data checks.
+- One penalty function (eq. 3.23) behind every heuristic, and an exact model to measure it against.
+- Constrained k-means for new depot sites, with a recommended number of sites.
+- Transfer, re-clustering and re-optimisation after a depot closure, for any month.
+- Eight-page Streamlit interface with light and dark themes, and Excel and PDF exports.
+- Automated tests, including an exact reproduction of the Phase 4 results.
+
+### Changed
+
+- Paired delivery runs are counted once instead of twice.
+- Mean demand is calculated from the monthly records.
+- The number of new depots comes from a standard elbow rule and the capacity needed.
+- Planning uses the selected month instead of the following month.
+
+`docs/VALIDATION.md` explains each change and its effect.

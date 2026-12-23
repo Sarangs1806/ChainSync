@@ -1,0 +1,28 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+type: software
+title: "PDS Resilience Platform: capacity-aware clustering and disruption planning for PDS depot networks"
+version: 1.0.0
+date-released: 2026-12-23
+license: LicenseRef-Proprietary
+authors:
+  - family-names: "S"
+    given-names: "Sarang"
+    affiliation: "National Institute of Technology Calicut"
+keywords:
+  - public distribution system
+  - capacitated clustering
+  - generalised assignment problem
+  - k-means
+  - facility location
+references:
+  - type: thesis
+    thesis-type: "M.Tech thesis"
+    title: "Optimizing Warehouse Locations for Fair Price Shops in PDS: A Clustering Approach"
+    authors:
+      - family-names: "S"
+        given-names: "Sarang"
+    institution:
+      name: "National Institute of Technology Calicut"
+    year: 2026
+    month: 5
