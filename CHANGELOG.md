@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.1 (2026-12-23)
+
+### Fixed
+
+- The entry point is `app.py` again, so existing Streamlit Community Cloud deployments start.
+- The database opens on SQLite 3.34, the version on Streamlit Community Cloud. Release 1.0.0 needed
+  3.37.
+
 ## 1.0.0 (2026-12-23)
 
 First complete release, rebuilt from the Phase 4 scripts and the earlier web app.

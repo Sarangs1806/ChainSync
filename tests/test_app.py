@@ -16,7 +16,7 @@ def app(tmp_path, monkeypatch):
 
     state = StateStore(tmp_path / "state.db")
     monkeypatch.setattr(common, "store", lambda: state)
-    return AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=90)
+    return AppTest.from_file(str(ROOT / "app.py"), default_timeout=90)
 
 
 @pytest.mark.parametrize("page", PAGES)

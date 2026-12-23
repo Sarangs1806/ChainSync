@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
 type: software
 title: "PDS Resilience Platform: capacity-aware clustering and disruption planning for PDS depot networks"
-version: 1.0.0
+version: 1.0.1
 date-released: 2026-12-23
 license: LicenseRef-Proprietary
 authors:

@@ -43,7 +43,7 @@ Windows:
 python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
-streamlit run streamlit_app.py
+streamlit run app.py
 ```
 
 macOS or Linux:
@@ -52,7 +52,7 @@ macOS or Linux:
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-streamlit run streamlit_app.py
+streamlit run app.py
 ```
 
 Then open http://localhost:8501. The database is included, so no other setup is needed. The
@@ -60,10 +60,18 @@ background map needs an internet connection; everything else works offline.
 
 `requirements-lock.txt` lists the exact versions the project was tested with on Python 3.13.
 
+## Deploy to Streamlit Community Cloud
+
+Push the whole folder to GitHub, including `data/pds_network.db` and `src/`, and set the main file path
+to `app.py`. Do not rename `app.py` afterwards: the platform finds the app by that name.
+
+Saved scenarios and recorded stock sales are shared by all visitors to a deployed app, and are lost
+when the platform restarts it.
+
 ## Folder structure
 
 ```
-streamlit_app.py        Entry point and navigation
+app.py                  Entry point and navigation
 app_pages/              One file per page
 src/pds_resilience/     Planning engine, independent of the interface
     geo, network        Distances and the network model
@@ -118,8 +126,3 @@ To use new data, replace the workbooks in `data/raw/`, keep the column names, an
 - [Data dictionary](docs/DATA_DICTIONARY.md)
 - [Changelog](CHANGELOG.md)
 - [Third-party notices](THIRD_PARTY_NOTICES.md)
-
-## Licence and citation
-
-Copyright © 2026 Sarang S. All rights reserved. See [LICENSE](LICENSE). To cite the software, use
-[CITATION.cff](CITATION.cff).

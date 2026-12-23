@@ -1,5 +1,6 @@
 import hashlib
 import sqlite3
+from contextlib import closing
 
 import numpy as np
 import pytest
@@ -7,6 +8,7 @@ import pytest
 from pds_resilience.config import DATABASE_PATH, RAW_DATA_DIR
 from pds_resilience.database import DataError, build_database, read_table
 from pds_resilience.geo import distance_matrix, from_plane, row_distance, to_plane
+from pds_resilience.state import StateStore
 
 
 def test_record_counts(network):
@@ -58,6 +60,17 @@ def test_failed_build_keeps_the_existing_database(tmp_path):
 def test_missing_database_says_how_to_build_it(tmp_path):
     with pytest.raises(DataError, match="build_database"):
         read_table("shop", tmp_path / "absent.db")
+
+
+def test_databases_avoid_strict_tables(tmp_path):
+    """STRICT needs SQLite 3.37; Streamlit Community Cloud has 3.34 and could not open the file."""
+    state_path = tmp_path / "state.db"
+    StateStore(state_path)
+    for path in (DATABASE_PATH, state_path):
+        with closing(sqlite3.connect(path)) as connection:
+            definitions = connection.execute("SELECT sql FROM sqlite_master").fetchall()
+        assert definitions
+        assert not any("STRICT" in (sql or "").upper() for (sql,) in definitions)
 
 
 def test_distance_formula():

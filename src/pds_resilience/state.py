@@ -29,14 +29,14 @@ CREATE TABLE IF NOT EXISTS saved_scenario (
     delivery_km       REAL NOT NULL,
     peak_utilisation  REAL NOT NULL,
     feasible          INTEGER NOT NULL CHECK (feasible IN (0, 1))
-) STRICT;
+);
 CREATE TABLE IF NOT EXISTS stock_sale (
     id           INTEGER PRIMARY KEY,
     recorded_at  TEXT NOT NULL,
     shop_id      TEXT NOT NULL,
     period       TEXT NOT NULL,
     quantity_kg  REAL NOT NULL CHECK (quantity_kg > 0)
-) STRICT;
+);
 CREATE INDEX IF NOT EXISTS idx_stock_sale ON stock_sale (shop_id, period);
 """
 
