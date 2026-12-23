@@ -1,14 +1,25 @@
+import sqlite3
+from contextlib import closing
 from io import BytesIO
+from itertools import combinations
 
 import numpy as np
 import pandas as pd
 import pytest
 
 from pds_resilience.exact import InfeasiblePlanError
+from pds_resilience.network import Metric
+from pds_resilience.planning import Method, make_plan
 from pds_resilience.reports import plan_workbook, scenario_pdf, scenario_workbook
 from pds_resilience.request import parse_request
 from pds_resilience.scenario import Response, monthly_analysis, run_scenario
-from pds_resilience.siting import analyse_cluster_count, elbow_point, propose_sites, site_table
+from pds_resilience.siting import (
+    analyse_cluster_count,
+    elbow_point,
+    propose_sites,
+    site_table,
+    substitute,
+)
 from pds_resilience.state import StateStore
 from pds_resilience.validation import (
     PHASE4_MONTHLY_MOVES,
@@ -84,15 +95,32 @@ def test_cluster_count_never_recommends_too_little_capacity(network, config):
     assert analysis.table["total_km"].is_monotonic_decreasing
 
 
+@pytest.mark.parametrize("metric", list(Metric))
 @pytest.mark.parametrize("k", [5, 7])
-def test_sites_fit_and_beat_the_present_network(network, config, baseline, k):
-    plan = propose_sites(network, network.mean_demand, k, config)
+def test_sites_fit_and_beat_the_present_network(network, config, metric, k):
+    measured = network.measured_by(metric)
+    plan = propose_sites(measured, network.mean_demand, k, config)
     assert plan.converged
     assert (plan.loads <= config.new_site_capacity_kg * (1 + 1e-6)).all()
-    assert plan.direct_km < baseline.direct_km
-    table = site_table(plan, network)
+    assert plan.direct_km < make_plan(measured, Method.EXACT).direct_km
+    table = site_table(plan, measured)
     assert table["shops"].sum() == 964
     assert table["latitude"].is_monotonic_decreasing
+
+
+def test_sites_by_road_stand_on_a_road(network, config):
+    plan = propose_sites(network, network.mean_demand, 5, config)
+    on_road = {tuple(point) for point in network.road.points.tolist()}
+    assert all(tuple(site) in on_road for site in plan.sites.tolist())
+
+
+def test_substitution_finds_the_best_sites_of_a_small_case():
+    rng = np.random.default_rng(3)
+    points = rng.uniform(0, 10, (12, 2))
+    options = np.hypot(*(points[:, None] - points[None]).transpose(2, 0, 1))
+    best = min(options[list(c)].min(axis=0).sum() for c in combinations(range(12), 3))
+    sites = substitute(options, np.array([0, 1, 2]), np.ones(12))
+    assert options[sites].min(axis=0).sum() == pytest.approx(best)
 
 
 def test_too_few_sites_are_refused(network, config):
@@ -136,6 +164,7 @@ def test_state_store(tmp_path, network, baseline):
     store.save_scenario(run_scenario(network, baseline, "mean", ("CSK",), name="Trial"))
     saved = store.saved_scenarios()
     assert saved["name"].tolist() == ["Trial"]
+    assert saved["distance"].tolist() == ["Road"]
     store.delete_scenarios(saved["id"].tolist())
     assert store.saved_scenarios().empty
 
@@ -144,3 +173,18 @@ def test_state_store(tmp_path, network, baseline):
         store.record_sale("11KYD001", "2025-08", 61, opening_kg=100)
     store.undo_last_sale("11KYD001", "2025-08")
     assert store.sales("11KYD001", "2025-08").empty
+
+
+def test_scenarios_saved_by_version_1_0_are_kept(tmp_path):
+    path = tmp_path / "state.db"
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute(
+            "CREATE TABLE saved_scenario (id INTEGER PRIMARY KEY, saved_at TEXT, name TEXT, "
+            "period TEXT, closed_depots TEXT, response TEXT, moved_shops INTEGER, direct_km REAL, "
+            "delivery_km REAL, peak_utilisation REAL, feasible INTEGER)"
+        )
+        connection.execute(
+            "INSERT INTO saved_scenario VALUES (1, '', 'Old', 'mean', 'CSK', '', 75, 1, 1, 1, 1)"
+        )
+        connection.commit()
+    assert StateStore(path).saved_scenarios()["distance"].tolist() == ["Straight line"]

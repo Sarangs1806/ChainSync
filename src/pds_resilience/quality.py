@@ -7,6 +7,9 @@ import pandas as pd
 
 from .config import KM_PER_DEGREE_LATITUDE, KM_PER_DEGREE_LONGITUDE_AT_EQUATOR
 
+REMOTE_GAP_M = 200
+"""Shops further than this from a mapped road are listed for checking."""
+
 
 def assess(
     depots: pd.DataFrame,
@@ -14,8 +17,12 @@ def assess(
     monthly: pd.DataFrame,
     road: pd.DataFrame,
     crosswalk: pd.DataFrame,
+    access: pd.DataFrame,
 ) -> pd.DataFrame:
-    """Return one row per finding, most severe first."""
+    """Return one row per finding, most severe first.
+
+    ``road`` holds the measured road sample, with the distance of the road model in ``model_km``.
+    """
     findings: list[dict[str, str]] = []
 
     def add(finding_id: str, severity: str, title: str, evidence: str, resolution: str) -> None:
@@ -117,14 +124,45 @@ def assess(
             "Treated as a true zero. The shop still appears in every plan.",
         )
 
-    circuity = road["road_km"].sum() / road["straight_line_km"].sum()
+    at_shop = access[access["kind"] == "shop"]
+    in_water = at_shop[at_shop["water"] != ""]
+    if len(in_water):
+        add(
+            "shops-in-water",
+            "medium",
+            "Shops located inside a river, lake or backwater",
+            f"{len(in_water)} shops: "
+            + ", ".join(f"{r.place_id} ({r.water})" for r in in_water.itertuples())
+            + ". Either the coordinates are off or the mapped shoreline is.",
+            "Measured from the nearest road that connects to the network, plus the straight gap "
+            "to it. The source coordinates are unchanged. Correct them on site: the nearest road "
+            "may be on the wrong bank.",
+        )
+    remote = at_shop[(at_shop["gap_m"] > REMOTE_GAP_M) & (at_shop["water"] == "")]
+    if len(remote):
+        furthest = remote.loc[remote["gap_m"].idxmax()]
+        add(
+            "shops-off-road",
+            "low",
+            f"Shops more than {REMOTE_GAP_M} m from a road",
+            f"{len(remote)} shops on land. The furthest is {furthest['place_id']}, "
+            f"{furthest['gap_m']:,.0f} m from the nearest mapped road. Half of all shops are "
+            f"within {at_shop['gap_m'].median():.0f} m.",
+            "Measured from the nearest road that connects to the network, plus the straight gap "
+            "to it. Check the coordinates, or whether a local road is missing from the map.",
+        )
+
+    ratio = road["model_km"].sum() / road["road_km"].sum()
+    error = (road["model_km"] / road["road_km"] - 1).abs()
     add(
-        "road-factor",
-        "low",
-        "Distances are straight-line",
-        f"In the {len(road)}-shop road sample, all from Koyilandy, roads are {circuity:.2f} times "
-        "the straight-line distance.",
-        "Plans are compared on straight-line distance. The road estimate is shown as a guide only.",
+        "road-model",
+        "pass" if abs(ratio - 1) < 0.05 else "medium",
+        "Road distances agree with the measured sample",
+        f"For the {len(road)} Koyilandy shops with a measured road distance, the model total is "
+        f"{ratio:.1%} of the measured total. The typical difference for one shop is "
+        f"{error.median():.0%} and the largest is {error.max():.0%}.",
+        "The model is used for all shops. It finds the shortest drive, which can be shorter than "
+        "the route a map service suggests.",
     )
 
     complete = monthly.groupby("shop_id")["period"].nunique().eq(monthly["period"].nunique())

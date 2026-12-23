@@ -22,15 +22,6 @@ def distance_matrix(origins: FloatArray, destinations: FloatArray) -> FloatArray
     return np.hypot(d_lat, d_lon)
 
 
-def row_distance(origins: FloatArray, destinations: FloatArray) -> FloatArray:
-    """Return kilometres between matching rows, scaled as in :func:`distance_matrix`."""
-    scale = KM_PER_DEGREE_LONGITUDE_AT_EQUATOR * np.cos(np.radians(destinations[:, 0]))
-    return np.hypot(
-        (origins[:, 0] - destinations[:, 0]) * KM_PER_DEGREE_LATITUDE,
-        (origins[:, 1] - destinations[:, 1]) * scale,
-    )
-
-
 def to_plane(coordinates: FloatArray, reference_latitude: float) -> FloatArray:
     """Project ``(latitude, longitude)`` rows to ``(x, y)`` kilometres."""
     scale = KM_PER_DEGREE_LONGITUDE_AT_EQUATOR * np.cos(np.radians(reference_latitude))

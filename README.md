@@ -1,7 +1,7 @@
 # PDS Resilience Platform
 
 A planning tool for the Public Distribution System (PDS) in Kozhikode district, Kerala. It assigns 964
-ration shops to 6 depots so that delivery distance is short and no depot exceeds its capacity, and
+ration shops to 6 depots so that road distance is short and no depot exceeds its capacity, and
 shows what happens when a depot closes, demand changes or new depots are built.
 
 ![Depot assignment page](docs/images/assignment.png)
@@ -16,21 +16,22 @@ shows what happens when a depot closes, demand changes or new depots are built.
 | Depot closures | Where do the shops go when a depot closes? |
 | Monthly demand | Does the plan hold in every month? |
 | Shops and stock | Which depot supplies this shop, and how much stock is left this month? |
-| Data and checks | What was found in the source data, and do the earlier results reproduce? |
+| Data and checks | What was found in the source data, which shop locations look wrong, and do the earlier results reproduce? |
 | Method | The equations, defaults, limits and references |
 
 Plans can be downloaded as Excel workbooks, and closure scenarios as PDF reports.
 
 ## Results on mean monthly demand
 
-| Plan | Direct distance | Fullest depot |
-|---|---:|---:|
-| Existing assignment | 11,346 km | 143% |
-| Nearest depot, capacity ignored | 8,709 km | 141% |
-| **Penalty heuristic** | **9,083 km** | **100%** |
-| Exact optimum | 9,012 km | 100% |
+| Plan | Road distance | Straight line | Fullest depot, by road |
+|---|---:|---:|---:|
+| Existing assignment | 14,322 km | 11,346 km | 143% |
+| Nearest depot, capacity ignored | 11,342 km | 8,709 km | 144% |
+| **Penalty heuristic** | **11,804 km** | **9,083 km** | **100%** |
+| Exact optimum | 11,712 km | 9,012 km | 100% |
 
-Some of these figures differ from the thesis, and two points in the source data need confirmation.
+The thesis measures straight lines. The app measures by road unless the Distance setting is changed.
+Some of these figures differ from the thesis, and some points in the source data need confirmation.
 Read [docs/VALIDATION.md](docs/VALIDATION.md) before quoting them.
 
 ## Run it
@@ -62,7 +63,7 @@ background map needs an internet connection; everything else works offline.
 
 ## Deploy to Streamlit Community Cloud
 
-Push the whole folder to GitHub, including `data/pds_network.db` and `src/`, and set the main file path
+Push the whole folder to GitHub, including `src/` and everything in `data/`, and set the main file path
 to `app.py`. Do not rename `app.py` afterwards: the platform finds the app by that name.
 
 Saved scenarios and recorded stock sales are shared by all visitors to a deployed app, and are lost
@@ -74,18 +75,20 @@ when the platform restarts it.
 app.py                  Entry point and navigation
 app_pages/              One file per page
 src/pds_resilience/     Planning engine, independent of the interface
-    geo, network        Distances and the network model
+    geo, network        Straight-line distances and the network model
+    roads               Road distances from open map data
     assignment, exact   Penalty heuristic and integer programme
     pairing, planning   Delivery pairing and plan measures
-    siting              Constrained k-means
+    siting              Capacitated clustering for new depot sites
     scenario, tradeoff  Closures, monthly demand and trade-off curves
     database, quality   Database build and data checks
     validation          Reproduction of the Phase 4 results
     reports/, ui/       Excel and PDF exports, charts and maps
 data/raw/               Source workbooks
-data/pds_network.db     Database built from them
+data/roads/             Road distances between all depots and shops
+data/pds_network.db     Database built from these files
 database/schema.sql     Database definition
-scripts/                Database build command
+scripts/                Commands that rebuild the road distances and the database
 tests/                  Automated tests
 docs/                   Method, validation and data dictionary
 ```
@@ -116,8 +119,17 @@ ruff check .
 mypy
 ```
 
-To use new data, replace the workbooks in `data/raw/`, keep the column names, and run
+To use new demand data, replace the workbooks in `data/raw/`, keep the column names, and run
 `python scripts/build_database.py`.
+
+After correcting or adding a shop or depot location, measure the road distances again first. This
+downloads about 50 MB and takes a minute or two:
+
+```
+pip install -e ".[roads]"
+python scripts/build_road_distances.py
+python scripts/build_database.py
+```
 
 ## Documents
 

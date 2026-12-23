@@ -13,6 +13,7 @@ from pds_resilience.assignment import (
 )
 from pds_resilience.config import PlannerConfig
 from pds_resilience.exact import InfeasiblePlanError, solve_assignment
+from pds_resilience.network import Metric
 from pds_resilience.pairing import pair_shops
 from pds_resilience.planning import Method, balanced_plan, make_plan
 from pds_resilience.tradeoff import efficient_frontier
@@ -74,11 +75,14 @@ def test_plans_serve_every_shop_within_capacity(network, method, period):
     assert (plan.loads <= network.capacity * (1 + 1e-6)).all()
 
 
-def test_heuristic_is_close_to_the_proven_bound(network, baseline):
-    exact = make_plan(network, Method.EXACT)
-    nearest = make_plan(network, Method.NEAREST)
-    assert nearest.direct_km <= exact.direct_km <= baseline.direct_km
-    assert baseline.direct_km / exact.direct_km < 1.02
+@pytest.mark.parametrize("metric", list(Metric))
+def test_heuristic_is_close_to_the_proven_bound(network, metric):
+    measured = network.measured_by(metric)
+    exact = make_plan(measured, Method.EXACT)
+    nearest = make_plan(measured, Method.NEAREST)
+    heuristic = make_plan(measured, Method.HEURISTIC)
+    assert nearest.direct_km <= exact.direct_km <= heuristic.direct_km
+    assert heuristic.direct_km / exact.direct_km < 1.02
     assert exact.optimality_gap <= 1e-3
 
 
@@ -148,20 +152,21 @@ def test_pairs_obey_every_rule(network, baseline, config):
 
 
 def test_paired_run_is_counted_once():
-    coordinates = np.array([[11.0, 75.0], [11.0, 75.01]])
+    # The vehicle calls at the nearer shop first, so the 1.5 km drive from it counts,
+    # not the 3 km back.
+    between = np.array([[0.0, 1.5], [3.0, 0.0]])
     km = np.array([20.0, 21.0])
     result = pair_shops(
-        coordinates, np.array([5_000.0, 6_000.0]), np.array([0, 0]), km, PlannerConfig()
+        between, np.array([5_000.0, 6_000.0]), np.array([0, 0]), km, PlannerConfig()
     )
-    gap = 0.01 * 111.32 * np.cos(np.radians(11.0))
-    assert result.delivery_km == pytest.approx(20.0 + gap)
+    assert result.delivery_km == pytest.approx(21.5)
     assert result.direct_km == 41.0
 
 
 def test_pairing_needs_vehicle_room(network, baseline, config):
     small = replace(config, vehicle_capacity_kg=1.0)
     pairing = pair_shops(
-        network.shop_coordinates,
+        network.between_shops,
         baseline.demand,
         baseline.assignment,
         baseline.assigned_km,
@@ -177,3 +182,18 @@ def test_pairing_needs_vehicle_room(network, baseline, config):
 def test_invalid_settings_are_refused(changes):
     with pytest.raises(ValueError):
         PlannerConfig(**changes)
+
+
+def test_headline_figures_match_the_documents(network, straight):
+    """README.md and docs/VALIDATION.md quote these totals."""
+    expected = {
+        Method.EXISTING: (14_322, 11_346),
+        Method.NEAREST: (11_342, 8_709),
+        Method.HEURISTIC: (11_804, 9_083),
+        Method.EXACT: (11_712, 9_012),
+    }
+    for method, (by_road, by_line) in expected.items():
+        # Two exact plans can differ within the solver's 0.1% tolerance.
+        tolerance = 12 if method is Method.EXACT else 0.6
+        assert make_plan(network, method).direct_km == pytest.approx(by_road, abs=tolerance)
+        assert make_plan(straight, method).direct_km == pytest.approx(by_line, abs=tolerance)

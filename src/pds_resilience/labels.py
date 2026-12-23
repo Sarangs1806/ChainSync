@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from .network import MEAN_PERIOD
+from .network import MEAN_PERIOD, Metric, Network
 from .planning import Plan
 from .scenario import ScenarioResult
 
@@ -13,6 +13,11 @@ def period_label(period: str) -> str:
     if period == MEAN_PERIOD:
         return "Average month"
     return date(int(period[:4]), int(period[5:]), 1).strftime("%B %Y")
+
+
+def distance_basis(network: Network) -> str:
+    kind = "road" if network.metric is Metric.ROAD else "straight-line"
+    return f"One-way {kind} distance"
 
 
 def capacity_sentence(plan: Plan) -> str:

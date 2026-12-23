@@ -14,6 +14,7 @@ from pathlib import Path
 import pandas as pd
 
 from .config import RUNTIME_DATABASE_PATH
+from .network import Metric
 from .scenario import ScenarioResult
 
 _SCHEMA = """
@@ -47,6 +48,13 @@ class StateStore:
         path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as connection:
             connection.executescript(_SCHEMA)
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(saved_scenario)")}
+            if "distance" not in columns:
+                # Scenarios saved before road distance existed were measured by straight line.
+                connection.execute(
+                    "ALTER TABLE saved_scenario "
+                    f"ADD COLUMN distance TEXT NOT NULL DEFAULT '{Metric.STRAIGHT.value}'"
+                )
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -62,8 +70,8 @@ class StateStore:
         with self._connect() as connection:
             connection.execute(
                 "INSERT INTO saved_scenario (saved_at, name, period, closed_depots, response, "
-                "moved_shops, direct_km, delivery_km, peak_utilisation, feasible) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "moved_shops, direct_km, delivery_km, peak_utilisation, feasible, distance) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     _now(),
                     result.name,
@@ -75,6 +83,7 @@ class StateStore:
                     plan.delivery_km,
                     plan.peak_utilisation,
                     int(plan.feasible),
+                    plan.network.metric.value,
                 ),
             )
 

@@ -13,9 +13,15 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .config import DATABASE_PATH, RAW_DATA_DIR, SCHEMA_PATH
-from .geo import distance_matrix
-from .network import Depot, Network
+from .config import (
+    DATABASE_PATH,
+    RAW_DATA_DIR,
+    ROAD_ACCESS_PATH,
+    ROAD_MATRIX_PATH,
+    SCHEMA_PATH,
+)
+from .geo import FloatArray
+from .network import Depot, Metric, Network, RoadData
 from .quality import assess
 
 SOURCE_FILES = {
@@ -143,10 +149,36 @@ def read_road_sample(raw_dir: Path) -> pd.DataFrame:
     return sample
 
 
+def read_road_access(depots: pd.DataFrame, shops: pd.DataFrame, path: Path) -> pd.DataFrame:
+    """Read where each location joins the road, and check that it belongs to these locations."""
+    access = pd.read_csv(path, dtype={"place_id": str}, keep_default_na=False)
+    expected = np.vstack(
+        [frame[["latitude", "longitude"]].to_numpy(float) for frame in (depots, shops)]
+    )
+    ids = [*depots["depot_code"], *shops["shop_id"]]
+    if access["place_id"].tolist() != ids or not np.allclose(
+        access[["latitude", "longitude"]].to_numpy(float), expected, atol=1e-6
+    ):
+        raise DataError(
+            "The road distances were measured for other locations. "
+            "Run: python scripts/build_road_distances.py"
+        )
+    return access.drop(columns=["latitude", "longitude"])
+
+
+def read_road_matrix(path: Path = ROAD_MATRIX_PATH) -> tuple[list[str], FloatArray, str]:
+    """Return location codes, kilometres between them and the road data release."""
+    if not path.exists():
+        raise DataError(f"{path} not found. Run: python scripts/build_road_distances.py")
+    with np.load(path) as stored:
+        return stored["place_id"].tolist(), stored["metres"] / 1000, str(stored["release"])
+
+
 def build_database(
     raw_dir: Path = RAW_DATA_DIR,
     target: Path = DATABASE_PATH,
     schema_path: Path = SCHEMA_PATH,
+    road_access_path: Path = ROAD_ACCESS_PATH,
 ) -> Path:
     """Validate the source workbooks and write them to a fresh SQLite database.
 
@@ -157,7 +189,10 @@ def build_database(
     shops = read_shops(raw_dir)
     monthly = read_monthly_demand(raw_dir)
     road = read_road_sample(raw_dir)
-    findings = assess(depots, shops, monthly, road, read_crosswalk(raw_dir))
+    access = read_road_access(depots, shops, road_access_path)
+    findings = assess(
+        depots, shops, monthly, _with_model(road, shops), read_crosswalk(raw_dir), access
+    )
     sources = pd.DataFrame(
         [
             {
@@ -179,6 +214,7 @@ def build_database(
                 ("shop", shops),
                 ("monthly_demand", monthly),
                 ("road_distance_sample", road),
+                ("road_access", access),
                 ("source_file", sources),
                 ("data_finding", findings),
             ):
@@ -195,6 +231,17 @@ def build_database(
     return target
 
 
+def _with_model(sample: pd.DataFrame, shops: pd.DataFrame) -> pd.DataFrame:
+    """Add the modelled road distance to the measured sample."""
+    ids, km, _ = read_road_matrix()
+    shop_of = shops.set_index("epos_id")["shop_id"]
+    column = {place: index for index, place in enumerate(ids)}
+    modelled = [
+        km[column[row.depot_code], column[shop_of[row.epos_id]]] for row in sample.itertuples()
+    ]
+    return sample.assign(model_km=modelled)
+
+
 def read_table(name: str, path: Path = DATABASE_PATH) -> pd.DataFrame:
     """Read one reference table or view."""
     if not re.fullmatch(r"[a-z_]+", name):
@@ -205,8 +252,8 @@ def read_table(name: str, path: Path = DATABASE_PATH) -> pd.DataFrame:
         return pd.read_sql_query(f"SELECT * FROM {name}", connection)
 
 
-def load_network(path: Path = DATABASE_PATH) -> Network:
-    """Load the reference database as an in-memory :class:`Network`."""
+def load_network(path: Path = DATABASE_PATH, metric: Metric = Metric.ROAD) -> Network:
+    """Load the reference database and road distances as an in-memory :class:`Network`."""
     depots = read_table("depot", path).sort_values("sort_order")
     shops = read_table("shop", path).sort_values("source_row").reset_index(drop=True)
     monthly = read_table("monthly_demand", path)
@@ -217,6 +264,14 @@ def load_network(path: Path = DATABASE_PATH) -> Network:
 
     shop_coordinates = shops[["latitude", "longitude"]].to_numpy(float)
     codes = depots["depot_code"].tolist()
+    ids, km, release = read_road_matrix()
+    if ids != [*codes, *shops["shop_id"]]:
+        raise DataError(
+            "The road distances do not match the database. "
+            "Run: python scripts/build_road_distances.py"
+        )
+    access = read_table("road_access", path).set_index("place_id").loc[shops["shop_id"]]
+    n = len(codes)
     return Network(
         depots=tuple(
             Depot(r.depot_code, r.name, r.location, r.latitude, r.longitude, r.capacity_kg)
@@ -227,10 +282,16 @@ def load_network(path: Path = DATABASE_PATH) -> Network:
         shop_ids=tuple(shops["shop_id"]),
         epos_ids=tuple(shops["epos_id"]),
         shop_coordinates=shop_coordinates,
-        distances=distance_matrix(
-            shop_coordinates, depots[["latitude", "longitude"]].to_numpy(float)
-        ),
         existing=shops["existing_depot_code"].map(codes.index).to_numpy(np.int64),
         monthly_demand={period: wide[period].to_numpy(float) for period in sorted(wide)},
         source_mean_demand=shops["source_mean_demand_kg"].to_numpy(float),
+        road=RoadData(
+            from_depot=km[:n, n:].T,
+            between_shops=km[n:, n:],
+            points=access[["road_latitude", "road_longitude"]].to_numpy(float),
+            gap_km=access["gap_m"].to_numpy(float) / 1000,
+            water=tuple(access["water"]),
+            release=release,
+        ),
+        metric=metric,
     )

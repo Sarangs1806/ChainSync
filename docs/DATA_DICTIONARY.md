@@ -46,6 +46,19 @@ new one is complete. The definition is in `database/schema.sql`.
 
 Straight-line and road distances, in km, from the Koyilandy depot to 30 of its shops.
 
+### `road_access` (970 rows)
+
+Where each depot and shop joins the road network.
+
+| Column | Type | Description |
+|---|---|---|
+| `place_id` | text, key | Depot code or shop code |
+| `kind` | text | `depot` or `shop` |
+| `road_latitude`, `road_longitude` | real | Joining point, degrees |
+| `gap_m` | real | Straight distance from the recorded location to the joining point, metres |
+| `road_class`, `road_name` | text | Road at the joining point |
+| `water` | text | Water body that contains the recorded location, or empty |
+
 ### `source_file` (5 rows)
 
 Name, SHA-256 checksum, row count and purpose of each source workbook.
@@ -72,6 +85,18 @@ Results of the automatic data checks: severity, title, evidence and how it was h
 | `road_distance_sample.xlsx` | `Distance.xlsx` | Road distances for 30 shops |
 
 The files are byte-for-byte copies of the originals under clearer names.
+
+## Road distances
+
+`data/roads/` is made by `scripts/build_road_distances.py` from Overture Maps data:
+
+| File | Content |
+|---|---|
+| `road_matrix.npz` | Metres by road between all 970 locations (`metres`, rows are the start), their codes (`place_id`) and the data release (`release`) |
+| `road_access.csv` | Source of the `road_access` table |
+
+They are derived from OpenStreetMap and other open data, and are available under the
+[Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
 
 ## Data created while the app runs
 

@@ -10,7 +10,8 @@ examination.
 
 This licence covers the software and its documentation. It does not claim ownership of the
 demand, depot and shop records in the "data" directory, which remain subject to the terms of their
-original sources. Third-party components keep their own licences; see THIRD_PARTY_NOTICES.md.
+original sources. The files in "data/roads" are available under the Open Database License 1.0.
+Third-party components keep their own licences; see THIRD_PARTY_NOTICES.md.
 
 THE WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
 LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN

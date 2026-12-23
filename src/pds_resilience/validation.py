@@ -2,7 +2,8 @@
 
 These functions repeat the original scripts rule for rule, including their known faults, so
 that every difference between the earlier results and this package can be explained. They are
-used for validation only. Planning code never calls them.
+used for validation only. Planning code never calls them. They always measure
+straight lines, as the thesis did.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 from .geo import FloatArray, distance_matrix
-from .network import IntArray, Network
+from .network import IntArray, Metric, Network
 from .planning import Method, make_plan
 
 # Values read from the Phase 4 output workbooks.
@@ -56,6 +57,7 @@ def phase4_pair_first(
     network: Network, demand: FloatArray, closed: tuple[str, ...] = ()
 ) -> Phase4Result:
     """Repeat ``code1.py`` and ``code for depot shut down.py``."""
+    network = network.measured_by(Metric.STRAIGHT)
     open_depots = np.flatnonzero(network.open_mask(closed))
     to_depot = network.distances[:, open_depots]
     between = distance_matrix(network.shop_coordinates, network.shop_coordinates)
@@ -100,6 +102,7 @@ def phase4_pair_first(
 
 def phase4_monthly_moves(network: Network, baseline: IntArray, demand: FloatArray) -> int:
     """Repeat ``monthly code.py``: farthest shop first, to the lowest penalised cost."""
+    network = network.measured_by(Metric.STRAIGHT)
     assignment = baseline.copy()
     capacity = network.capacity
     loads = np.bincount(assignment, weights=demand, minlength=network.n_depots)
@@ -124,6 +127,7 @@ def phase4_monthly_moves(network: Network, baseline: IntArray, demand: FloatArra
 
 def reproduction_table(network: Network) -> pd.DataFrame:
     """Compare the Phase 4 output files with a fresh run of the original rules."""
+    network = network.measured_by(Metric.STRAIGHT)
     supplied = network.source_mean_demand
     six = phase4_pair_first(network, supplied)
     five = phase4_pair_first(network, supplied, ("CSK",))
@@ -148,6 +152,7 @@ def reproduction_table(network: Network) -> pd.DataFrame:
 
 def correction_table(network: Network) -> pd.DataFrame:
     """Show what each correction does to the six-depot plan, one step at a time."""
+    network = network.measured_by(Metric.STRAIGHT)
     supplied, true = network.source_mean_demand, network.mean_demand
     original = phase4_pair_first(network, supplied)
     aligned = phase4_pair_first(network, true)

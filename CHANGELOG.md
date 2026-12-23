@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.0 (2026-12-23)
+
+### Added
+
+- Road distance from open map data, now the default for assignment, pairing, closures, monthly plans
+  and depot sites. A Distance setting switches back to the straight lines of the thesis.
+- Shops in isolated places or in water are measured from the nearest reachable road. The Shop locations
+  tab lists 39 whose coordinates need checking.
+- Capacitated p-median siting by road, so proposed depots always stand on a road.
+
+### Changed
+
+- Saved scenarios record which distance they used.
+
 ## 1.0.1 (2026-12-23)
 
 ### Fixed

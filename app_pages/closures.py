@@ -215,11 +215,12 @@ if len(saved):
         {
             "name": "Scenario",
             "response": "Response",
+            "distance": "Distance",
             "moved_shops": st.column_config.NumberColumn("Shops moved", format="localized"),
             "direct_km": st.column_config.NumberColumn("Direct (km)", format="localized"),
             "delivery_km": st.column_config.NumberColumn("Delivery (km)", format="localized"),
             "peak_utilisation": st.column_config.NumberColumn("Busiest depot", format="%.0f%%"),
-            "feasible": st.column_config.CheckboxColumn("Fits capacity"),
+            "feasible": st.column_config.CheckboxColumn("Fits"),
             "saved_at": "Saved",
         },
         "saved_table",
@@ -228,6 +229,7 @@ if len(saved):
         column_order=[
             "name",
             "response",
+            "distance",
             "moved_shops",
             "direct_km",
             "delivery_km",

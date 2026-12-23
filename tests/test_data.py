@@ -7,7 +7,7 @@ import pytest
 
 from pds_resilience.config import DATABASE_PATH, RAW_DATA_DIR
 from pds_resilience.database import DataError, build_database, read_table
-from pds_resilience.geo import distance_matrix, from_plane, row_distance, to_plane
+from pds_resilience.geo import distance_matrix, from_plane, to_plane
 from pds_resilience.state import StateStore
 
 
@@ -37,7 +37,7 @@ def test_source_hashes_match_the_files(database):
 
 
 def test_shipped_database_is_up_to_date(database):
-    for table in ("depot", "shop", "monthly_demand", "data_finding", "source_file"):
+    for table in ("depot", "shop", "monthly_demand", "road_access", "data_finding", "source_file"):
         assert read_table(table, DATABASE_PATH).equals(read_table(table, database))
 
 
@@ -77,7 +77,6 @@ def test_distance_formula():
     shop, depot = np.array([[11.5, 75.8]]), np.array([[11.4, 75.7]])
     d_lat, d_lon = 0.1 * 110.574, 0.1 * 111.32 * np.cos(np.radians(11.4))
     assert distance_matrix(shop, depot)[0, 0] == pytest.approx(np.hypot(d_lat, d_lon))
-    assert row_distance(shop, depot)[0] == pytest.approx(np.hypot(d_lat, d_lon))
 
 
 def test_projection_round_trip(network):

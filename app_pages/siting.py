@@ -4,7 +4,7 @@ import streamlit as st
 
 from pds_resilience.exact import InfeasiblePlanError
 from pds_resilience.labels import period_label
-from pds_resilience.network import MEAN_PERIOD
+from pds_resilience.network import MEAN_PERIOD, Metric
 from pds_resilience.planning import Method
 from pds_resilience.siting import site_table
 from pds_resilience.ui import charts, common, maps
@@ -14,8 +14,13 @@ network = common.network()
 
 st.title("Depot sites")
 st.markdown(
-    "If depots could be placed anywhere, where should they go? Capacitated k-means groups "
-    "the shops and puts a depot at the centre of each group."
+    "If depots could be placed anywhere, where should they go? The shops are grouped so that no "
+    "site exceeds its capacity, and a depot is put at the centre of each group. "
+    + (
+        "By road, the centre is the point on a road with the shortest total drive to its shops."
+        if network.metric is Metric.ROAD
+        else "By straight line, the centre is the k-means centroid, as in the thesis."
+    )
 )
 
 left, middle, right = st.columns(3)
@@ -93,7 +98,9 @@ common.table(
         "used": st.column_config.NumberColumn("Capacity used", format="%.0f%%"),
         "mean_km": st.column_config.NumberColumn("Average per shop (km)", format="%.1f"),
         "nearest_depot": "Nearest depot today",
-        "km_to_nearest_depot": st.column_config.NumberColumn("Distance to it (km)", format="%.1f"),
+        "km_to_nearest_depot": st.column_config.NumberColumn(
+            "Straight line to it (km)", format="%.1f"
+        ),
         "map": st.column_config.LinkColumn("Map", display_text="Open"),
     },
     "site_table",
@@ -110,8 +117,8 @@ common.table(
     ],
 )
 st.markdown(
-    "A centre is a starting point, not a plot of land. Check road access, land and flood "
-    "risk near each point."
+    "A centre is a starting point, not a plot of land. Check land, lorry access and flood risk "
+    "near each point."
 )
 st.download_button(
     "Download sites (CSV)",

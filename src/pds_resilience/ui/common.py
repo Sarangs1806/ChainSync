@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 import pandas as pd
@@ -11,19 +11,27 @@ import streamlit as st
 from ..config import DATABASE_PATH, PlannerConfig
 from ..database import build_database, load_network
 from ..exact import InfeasiblePlanError
-from ..network import MEAN_PERIOD, Network
+from ..network import MEAN_PERIOD, Metric, Network
 from ..planning import Method, Plan, make_plan
 from ..scenario import Response, ScenarioResult, monthly_analysis, run_scenario
 from ..siting import ClusterCountAnalysis, SitePlan, analyse_cluster_count, propose_sites
 from ..state import StateStore
 from ..tradeoff import efficient_frontier, penalty_curve
 
+# A network is large and never changes, so caches tell two networks apart by their distance basis.
+_KEY: dict[str | type[Any], Callable[[Any], Any]] = {Network: lambda value: value.metric.name}
+
 
 @st.cache_resource(show_spinner="Loading the network...")
-def network() -> Network:
+def _network(metric: Metric) -> Network:
     if not DATABASE_PATH.exists():
         build_database()
-    return load_network()
+    return load_network(metric=metric)
+
+
+def network(metric: Metric | None = None) -> Network:
+    """The network with the distance basis chosen in the sidebar, or a given one."""
+    return _network(metric or st.session_state.get("metric", Metric.ROAD))
 
 
 @st.cache_resource
@@ -32,14 +40,34 @@ def store() -> StateStore:
 
 
 # Plans are immutable, so they are shared between sessions instead of copied.
-@st.cache_resource(show_spinner="Planning...", max_entries=64)
+@st.cache_resource(show_spinner="Planning...", max_entries=64, hash_funcs=_KEY)
+def _plan(
+    net: Network, method: Method, config: PlannerConfig, period: str, closed: tuple[str, ...]
+) -> Plan:
+    return make_plan(net, method, config, period, closed)
+
+
 def plan(
     method: Method, config: PlannerConfig, period: str = MEAN_PERIOD, closed: tuple[str, ...] = ()
 ) -> Plan:
-    return make_plan(network(), method, config, period, closed)
+    return _plan(network(), method, config, period, closed)
 
 
-@st.cache_resource(show_spinner="Running the scenario...", max_entries=64)
+@st.cache_resource(show_spinner="Running the scenario...", max_entries=64, hash_funcs=_KEY)
+def _scenario(
+    net: Network,
+    base_method: Method,
+    config: PlannerConfig,
+    period: str,
+    closed: tuple[str, ...],
+    response: Response,
+    transfer_to: str | None,
+    name: str,
+) -> ScenarioResult:
+    base = _plan(net, base_method, config, MEAN_PERIOD, ())
+    return run_scenario(net, base, period, closed, response, config, transfer_to, name)
+
+
 def scenario(
     base_method: Method,
     config: PlannerConfig,
@@ -49,37 +77,63 @@ def scenario(
     transfer_to: str | None,
     name: str,
 ) -> ScenarioResult:
-    return run_scenario(
-        network(), plan(base_method, config), period, closed, response, config, transfer_to, name
-    )
+    return _scenario(network(), base_method, config, period, closed, response, transfer_to, name)
 
 
-@st.cache_resource(show_spinner="Planning twelve months...", max_entries=16)
+@st.cache_resource(show_spinner="Planning twelve months...", max_entries=16, hash_funcs=_KEY)
+def _months(
+    net: Network, base_method: Method, config: PlannerConfig, closed: tuple[str, ...]
+) -> tuple[pd.DataFrame, dict[str, ScenarioResult]]:
+    return monthly_analysis(net, _plan(net, base_method, config, MEAN_PERIOD, ()), config, closed)
+
+
 def months(
     base_method: Method, config: PlannerConfig, closed: tuple[str, ...]
 ) -> tuple[pd.DataFrame, dict[str, ScenarioResult]]:
-    return monthly_analysis(network(), plan(base_method, config), config, closed)
+    return _months(network(), base_method, config, closed)
 
 
-@st.cache_data(show_spinner="Tracing the trade-off...", max_entries=16)
+@st.cache_data(show_spinner="Tracing the trade-off...", max_entries=16, hash_funcs=_KEY)
+def _tradeoff(
+    net: Network, config: PlannerConfig, period: str
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    return penalty_curve(net, config, period), efficient_frontier(net, config, period)
+
+
 def tradeoff(config: PlannerConfig, period: str) -> tuple[pd.DataFrame, pd.DataFrame]:
-    return penalty_curve(network(), config, period), efficient_frontier(network(), config, period)
+    return _tradeoff(network(), config, period)
 
 
-@st.cache_data(show_spinner="Comparing depot counts...", max_entries=16)
+@st.cache_data(show_spinner="Comparing depot counts...", max_entries=16, hash_funcs=_KEY)
+def _cluster_counts(net: Network, config: PlannerConfig, period: str) -> ClusterCountAnalysis:
+    return analyse_cluster_count(net, net.demand(period), config)
+
+
 def cluster_counts(config: PlannerConfig, period: str) -> ClusterCountAnalysis:
-    return analyse_cluster_count(network(), network().demand(period), config)
+    return _cluster_counts(network(), config, period)
 
 
-@st.cache_data(show_spinner="Finding depot sites...", max_entries=32)
+@st.cache_data(show_spinner="Finding depot sites...", max_entries=32, hash_funcs=_KEY)
+def _sites(net: Network, config: PlannerConfig, period: str, k: int, weighted: bool) -> SitePlan:
+    return propose_sites(net, net.demand(period), k, config, weight_by_demand=weighted)
+
+
 def sites(config: PlannerConfig, period: str, k: int, weighted: bool) -> SitePlan:
-    return propose_sites(network(), network().demand(period), k, config, weight_by_demand=weighted)
+    return _sites(network(), config, period, k, weighted)
 
 
 def settings() -> tuple[Method, PlannerConfig]:
     """Draw the sidebar settings that every page shares."""
     with st.sidebar:
         st.subheader("Planning settings")
+        st.selectbox(
+            "Distance",
+            list(Metric),
+            key="metric",
+            format_func=str,
+            help="Road: the shortest drive for a lorry, from OpenStreetMap-based road data. "
+            "Straight line: the measure used in the thesis.",
+        )
         method = st.selectbox(
             "Baseline plan",
             [Method.HEURISTIC, Method.EXACT],

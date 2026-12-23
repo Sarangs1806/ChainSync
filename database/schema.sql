@@ -41,6 +41,17 @@ CREATE TABLE road_distance_sample (
     PRIMARY KEY (epos_id, depot_code)
 );
 
+CREATE TABLE road_access (
+    place_id        TEXT PRIMARY KEY,       -- depot_code or shop_id
+    kind            TEXT NOT NULL CHECK (kind IN ('depot', 'shop')),
+    road_latitude   REAL NOT NULL CHECK (road_latitude BETWEEN -90 AND 90),
+    road_longitude  REAL NOT NULL CHECK (road_longitude BETWEEN -180 AND 180),
+    gap_m           REAL NOT NULL CHECK (typeof(gap_m) = 'real' AND gap_m >= 0),
+    road_class      TEXT NOT NULL,
+    road_name       TEXT NOT NULL,
+    water           TEXT NOT NULL           -- water body containing the location, or empty
+);
+
 CREATE TABLE source_file (
     file_name  TEXT PRIMARY KEY,
     sha256     TEXT NOT NULL,

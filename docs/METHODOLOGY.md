@@ -8,8 +8,8 @@ May 2026. `docs/VALIDATION.md` explains where the figures here differ from the t
 ## 1. The problem
 
 The data covers 964 ration shops and 6 depots in Kozhikode district. Every shop must be supplied by
-exactly one depot, no depot may handle more than its capacity, and the total distance should be as short as
-possible. This is the *generalised assignment problem* [1].
+exactly one depot, no depot may handle more than its capacity, and the total distance should be as
+short as possible. This is the *generalised assignment problem* [1].
 
 | Symbol | Meaning |
 |---|---|
@@ -24,11 +24,32 @@ possible. This is the *generalised assignment problem* [1].
 
 ## 2. Distance
 
-Straight-line distance with degrees scaled to kilometres (eqs. 3.1 to 3.3):
+Every method uses the same distance, chosen in the sidebar.
+
+**Road distance** (default). The shortest drive for a lorry, in five steps:
+
+1. Road lines for the district come from Overture Maps [10], which are mostly OpenStreetMap. Footpaths,
+   steps, farm tracks, roads under construction and roads closed to lorries are left out. One-way roads
+   are respected.
+2. Only the main connected network is used, so no shop is joined to an isolated piece of road.
+3. Each depot and shop is joined to the nearest point on that network.
+4. Dijkstra's algorithm [11] finds the shortest drive between every pair of joining points.
+5. The straight gap at each end is added:
+
+$$d_{ij} = g_i + r_{ij} + g_j$$
+
+where $r_{ij}$ is the drive and $g$ is the gap between a location and the road. Half of all gaps are
+below 17 m. A shop recorded in an isolated place or in water is therefore measured from the nearest
+reachable road, and its long gap is visible. These shops are listed under Data and checks, Shop
+locations.
+
+**Straight-line distance**, as in the thesis. Degrees are scaled to kilometres (eqs. 3.1 to 3.3):
 
 $$d_{ij} = \sqrt{\left(110.574\,\Delta\phi\right)^2 + \left(111.320\cos\phi_j\,\Delta\lambda\right)^2}$$
 
-where $\phi$ is latitude and $\lambda$ is longitude, both in degrees. Two totals are reported:
+where $\phi$ is latitude and $\lambda$ is longitude, both in degrees.
+
+Two totals are reported:
 
 - **Direct distance**: every shop is supplied by its own run, one way. This is what the planner
   minimises.
@@ -64,7 +85,8 @@ total distance any plan could have.
 $$\min \sum_{i,j} d_{ij}x_{ij} \quad\text{subject to}\quad \sum_j x_{ij} = 1,\quad \sum_i q_i x_{ij} \le C_j,\quad x_{ij}\in\{0,1\}$$
 
 It is solved with HiGHS [2] to within 0.1% of the proven optimum. Its purpose is to show how good the
-heuristic is: on mean demand the heuristic is 0.8% longer than the optimum.
+heuristic is: on mean demand the heuristic is 0.8% longer than the
+optimum.
 
 ## 5. Trade-off between distance and balance
 
@@ -91,27 +113,38 @@ counted once.
 
 ## 7. Where depots should be
 
-New sites are found with k-means [5, 6] under a capacity limit, known as constrained k-means [7]:
+Shops are grouped under a capacity limit, and each site is put at the centre of its group. Both
+versions repeat two steps until the total stops falling: assign the shops, then move the centres. The
+assignment uses the exact solver, so no site exceeds its capacity.
+
+**By road** (default). A k-means centroid is an average position. It has no road distance and may lie in
+a river. The centre is therefore the *median*: the point on the road in front of one of the shops from
+which the total drive to the group is shortest.
+
+1. Ordinary k-means [5, 6] gives the first centroids. Each one moves to the nearest road point.
+2. Sites are swapped one at a time for a better point until no swap shortens the total drive. This is
+   the vertex substitution method of Teitz and Bart [12] for the p-median problem.
+3. Shops are assigned under capacity, and each site moves to the median of its shops. This repeats
+   until the total stops falling.
+
+**By straight line**, as in the thesis. This is constrained k-means [7]:
 
 1. Ordinary k-means with ten k-means++ starts gives the first centroids.
-2. Shops are assigned to centroids so that total squared distance is lowest and no site exceeds
-   its capacity. This step uses the exact solver.
-3. Each centroid moves to the mean position of its shops. Steps 2 and 3 repeat until the total
-   stops falling.
-4. With the sites fixed, a final assignment minimises plain distance.
+2. Shops are assigned so that total squared distance is lowest under capacity.
+3. Each centroid moves to the mean position of its shops. Steps 2 and 3 repeat.
 
-Shops count equally by default. An option weights them by demand instead.
+In both, a final assignment minimises plain distance with the sites fixed. Shops count equally by
+default. An option weights them by demand instead.
 
 **How many sites.** Two rules are combined and the larger answer is recommended:
 
 - the elbow of the distance curve by the Kneedle rule [8], tested for 1 to 10 sites;
 - the fewest sites that can hold the demand: total demand divided by site capacity, rounded up.
 
-For this network the elbow is 3 and capacity needs 5, so 5 is recommended. The silhouette score [9]
-is shown as supporting evidence.
+For this network the elbow is 3 and capacity needs 5, so 5 is recommended, by road and by straight
+line. The silhouette score [9] is calculated as supporting evidence.
 
-A centroid is a mathematical point. It may fall on a river or a hillside, so treat it as a search
-area for a real site.
+A proposed site is a search area, not a plot of land.
 
 ## 8. Depot closures
 
@@ -137,6 +170,7 @@ $$S = 1 - \frac{\text{shops that change depot}}{\text{all shops}}$$
 
 | Setting | Default | Source |
 |---|---|---|
+| Distance | Road | Overture Maps; the thesis uses straight lines |
 | Penalty weight $\alpha$ | 1.0 | Eq. 3.23 |
 | Depot capacity limit | 100% of nominal | Thesis capacity constraint |
 | Vehicle capacity | 12,000 kg | Phase 4 scripts (the slides say 11,350 kg) |
@@ -150,8 +184,11 @@ setting for the capacity of a new site. The defaults are in `src/pds_resilience/
 
 ## 11. Limits of the model
 
-- Distances are straight lines. In a sample of 30 Koyilandy shops, roads were 1.40 times as long. The
-  ratio elsewhere in the district is not known.
+- Road distance is the shortest drive on the mapped roads. It ignores travel time, traffic, turn
+  restrictions, and road width or weight limits that are not on the map. For 30 Koyilandy shops with a
+  measured road distance, the total is 2% shorter than measured, and single shops differ by up to 16%.
+- A shop with wrong coordinates has a wrong distance. If it is recorded in a river, the nearest road may
+  be on the wrong bank.
 - Distance is measured per run, not per tonne. A shop that needs two vehicle loads counts once.
 - Capacity is treated as monthly throughput. Stock carried between months is not modelled.
 - Demand is recorded demand from September 2024 to August 2025, not a forecast.
@@ -181,3 +218,9 @@ Use the results to compare options. Confirm them on the ground before changing a
    Systems Workshops*, 166–171.
 9. Rousseeuw, P. J. (1987). Silhouettes: a graphical aid to the interpretation and validation of
    cluster analysis. *Journal of Computational and Applied Mathematics*, 20, 53–65.
+10. Overture Maps Foundation (2026). *Transportation* and *Base* themes, release 2026-12-16.0.
+    Includes data © OpenStreetMap contributors, Open Database License.
+11. Dijkstra, E. W. (1959). A note on two problems in connexion with graphs. *Numerische Mathematik*,
+    1, 269–271.
+12. Teitz, M. B. and Bart, P. (1968). Heuristic methods for estimating the generalized vertex median of
+    a weighted graph. *Operations Research*, 16(5), 955–961.

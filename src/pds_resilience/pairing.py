@@ -10,10 +10,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.spatial import cKDTree
 
 from .config import PlannerConfig
-from .geo import FloatArray, row_distance, to_plane
+from .geo import FloatArray
 from .network import IntArray
 
 
@@ -38,7 +37,7 @@ class Pairing:
 
 
 def pair_shops(
-    coordinates: FloatArray,
+    between: FloatArray,
     demand: FloatArray,
     assignment: IntArray,
     assigned_km: FloatArray,
@@ -46,6 +45,8 @@ def pair_shops(
     keep: frozenset[tuple[int, int]] = frozenset(),
 ) -> Pairing:
     """Choose non-overlapping pairs within each depot, largest saving first.
+
+    ``between[i, j]`` is the distance from shop ``i`` to shop ``j``.
 
     Pairs in ``keep`` are taken first whenever they are still feasible, so that a monthly
     update changes a standing delivery schedule only where it has to.
@@ -56,25 +57,22 @@ def pair_shops(
     if n < 2:
         return Pairing(partner, direct, direct)
 
-    # A slightly wider search radius absorbs the difference between the flat projection and
-    # the depot-latitude scaling; the exact limit is applied to the exact distance below.
-    plane = to_plane(coordinates, float(coordinates[:, 0].mean()))
-    near = cKDTree(plane).query_pairs(config.pair_max_separation_km * 1.02, output_type="ndarray")
-    if len(near) == 0:
-        return Pairing(partner, direct, direct)
-    first, second = near.min(axis=1), near.max(axis=1)
-
-    separation = row_distance(coordinates[first], coordinates[second])
-    longer = np.maximum(assigned_km[first], assigned_km[second])
-    shorter = np.minimum(assigned_km[first], assigned_km[second])
-    saving = longer - separation
+    order = np.argsort(assigned_km, kind="stable")
+    rank = np.argsort(order)
+    # The vehicle calls at the nearer shop first, so the distance is read from nearer to farther.
+    near, far = np.nonzero(
+        (between <= config.pair_max_separation_km)
+        & (assignment[:, None] == assignment[None, :])
+        & (rank[:, None] < rank[None, :])
+    )
+    separation = between[near, far]
+    saving = assigned_km[far] - separation
     feasible = (
-        (assignment[first] == assignment[second])
-        & (demand[first] + demand[second] <= config.vehicle_capacity_kg)
-        & (separation <= config.pair_max_separation_km)
-        & (separation < shorter)
+        (demand[near] + demand[far] <= config.vehicle_capacity_kg)
+        & (separation < assigned_km[near])
         & (saving >= config.pair_min_saving_km)
     )
+    first, second = np.minimum(near, far), np.maximum(near, far)
     first, second, saving = first[feasible], second[feasible], saving[feasible]
 
     kept = np.array([pair in keep for pair in zip(first.tolist(), second.tolist(), strict=True)])

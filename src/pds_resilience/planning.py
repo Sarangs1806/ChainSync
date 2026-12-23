@@ -166,7 +166,7 @@ def evaluate(
         open_mask=network.open_mask() if open_mask is None else open_mask,
         assignment=assignment,
         pairing=pair_shops(
-            network.shop_coordinates, demand, assignment, assigned_km, config, keep_pairs
+            network.between_shops, demand, assignment, assigned_km, config, keep_pairs
         ),
         config=config,
         optimality_gap=optimality_gap,

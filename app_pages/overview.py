@@ -1,5 +1,6 @@
 import streamlit as st
 
+from pds_resilience.labels import distance_basis
 from pds_resilience.planning import Method
 from pds_resilience.ui import charts, common, maps
 
@@ -26,7 +27,7 @@ columns[0].metric(
     f"{base.direct_km - existing.direct_km:,.0f} km",
     delta_color="inverse",
     border=True,
-    help="One-way straight-line distance if each shop has its own run.",
+    help=f"{distance_basis(network)} if each shop has its own run.",
 )
 columns[1].metric(
     "Delivery distance",
@@ -52,7 +53,10 @@ columns[3].metric(
     delta_arrow="off",
     border=True,
 )
-st.caption("Changes are measured against the assignment recorded in the source data.")
+st.caption(
+    f"{distance_basis(network)}. Changes are measured against the assignment recorded in the "
+    "source data."
+)
 
 left, right = st.columns([3, 2], gap="large")
 with left:

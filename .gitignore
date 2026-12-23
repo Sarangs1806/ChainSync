@@ -10,4 +10,5 @@ dist/
 .coverage
 .streamlit/secrets.toml
 runtime/
+data/cache/
 .DS_Store

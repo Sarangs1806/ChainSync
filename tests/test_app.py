@@ -5,6 +5,8 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from pds_resilience.network import Metric
+
 ROOT = Path(__file__).resolve().parents[1]
 PAGES = sorted(path.name for path in (ROOT / "app_pages").glob("*.py"))
 
@@ -20,8 +22,10 @@ def app(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("page", PAGES)
-def test_page_renders(app, page):
+@pytest.mark.parametrize("metric", list(Metric))
+def test_page_renders(app, page, metric):
     app.run()
+    app.selectbox(key="metric").set_value(metric)
     app.switch_page(f"app_pages/{page}").run()
     assert not app.exception
 

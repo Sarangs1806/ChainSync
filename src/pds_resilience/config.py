@@ -10,6 +10,8 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 RAW_DATA_DIR = PROJECT_ROOT / "data" / "raw"
+ROAD_ACCESS_PATH = PROJECT_ROOT / "data" / "roads" / "road_access.csv"
+ROAD_MATRIX_PATH = PROJECT_ROOT / "data" / "roads" / "road_matrix.npz"
 DATABASE_PATH = PROJECT_ROOT / "data" / "pds_network.db"
 SCHEMA_PATH = PROJECT_ROOT / "database" / "schema.sql"
 RUNTIME_DATABASE_PATH = PROJECT_ROOT / "runtime" / "planner_state.db"

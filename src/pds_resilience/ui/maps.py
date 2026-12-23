@@ -23,9 +23,16 @@ _CLOSED = "#666666"
 _LABEL_GAP_KM = 5.0
 
 
-def _base_map(network: Network) -> folium.Map:
+def _base_map(network: Network, *, fit: bool = True) -> folium.Map:
     points = network.shop_coordinates
-    chart = folium.Map(tiles=None, control_scale=True, prefer_canvas=True)
+    low, high = points.min(axis=0), points.max(axis=0)
+    chart = folium.Map(
+        ((low + high) / 2).tolist(),
+        zoom_start=10,
+        tiles=None,
+        control_scale=True,
+        prefer_canvas=True,
+    )
     folium.TileLayer("OpenStreetMap", control=False, class_name="quiet-tiles").add_to(chart)
     # Muted tiles keep the shops and depots in front.
     root: Any = chart.get_root()
@@ -34,7 +41,8 @@ def _base_map(network: Network) -> folium.Map:
             "<style>.quiet-tiles{filter:grayscale(1) brightness(1.08) opacity(.7)}</style>"
         )
     )
-    chart.fit_bounds([points.min(axis=0).tolist(), points.max(axis=0).tolist()])
+    if fit:
+        chart.fit_bounds([low.tolist(), high.tolist()])
     return chart
 
 
@@ -106,7 +114,8 @@ def _depot_labels(chart: folium.Map, plan: Plan) -> None:
         )
 
 
-def _render(chart: folium.Map, key: str, height: int = 560) -> None:
+def _render(chart: folium.Map, network: Network, key: str, height: int = 560) -> None:
+    key = f"{key}_{network.metric.name}"
     st_folium(chart, key=key, height=height, use_container_width=True, returned_objects=[])
 
 
@@ -123,7 +132,7 @@ def plan_map(plan: Plan, key: str, height: int = 560) -> None:
     ]
     _shop_layer(network, [depot_colour(c) for c in codes], tips, [4] * len(tips)).add_to(chart)
     _depot_labels(chart, plan)
-    _render(chart, key, height)
+    _render(chart, network, key, height)
 
 
 def scenario_map(result: ScenarioResult, key: str) -> None:
@@ -157,7 +166,29 @@ def scenario_map(result: ScenarioResult, key: str) -> None:
         [5.0 if m else 3.0 for m in moved],
     ).add_to(chart)
     _depot_labels(chart, plan)
-    _render(chart, key)
+    _render(chart, network, key)
+
+
+def access_map(network: Network, chosen: list[int], key: str) -> None:
+    """Given shops, each with a line to the point where it joins the road."""
+    road = network.road
+    # This map starts in a hidden tab, where Leaflet has no size to fit to.
+    chart = _base_map(network, fit=False)
+    lines = [[network.shop_coordinates[i].tolist(), road.points[i].tolist()] for i in chosen]
+    if lines:
+        folium.PolyLine(lines, color="#191919", weight=2).add_to(chart)
+    for i in chosen:
+        folium.CircleMarker(
+            network.shop_coordinates[i].tolist(),
+            radius=7,
+            color="#ffffff",
+            weight=1.5,
+            fill=True,
+            fill_color=_LIGHT[0] if road.water[i] else _MOVED,
+            fill_opacity=0.95,
+            tooltip=f"Shop {network.shop_ids[i]}: {road.gap_km[i] * 1000:,.0f} m from the road",
+        ).add_to(chart)
+    _render(chart, network, key)
 
 
 def site_map(plan: SitePlan, network: Network, table: pd.DataFrame, key: str) -> None:
@@ -187,4 +218,4 @@ def site_map(plan: SitePlan, network: Network, table: pd.DataFrame, key: str) ->
             _LIGHT[(row.site - 1) % len(_LIGHT)],
             f"{row.shops} shops",
         )
-    _render(chart, key)
+    _render(chart, network, key)

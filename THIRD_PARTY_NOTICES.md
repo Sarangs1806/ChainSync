@@ -24,3 +24,11 @@ The maps use [Leaflet](https://leafletjs.com) (BSD 2-Clause licence) and backgro
 available under the Open Database License. The attribution shown on every map must stay visible. A
 public website with heavy traffic should use a commercial or self-hosted tile service, as the
 [OpenStreetMap tile policy](https://operations.osmfoundation.org/policies/tiles/) requires.
+
+## Road and water data
+
+The files in `data/roads/` are derived from the transportation and base themes of
+[Overture Maps](https://docs.overturemaps.org/attribution/), which include data © OpenStreetMap
+contributors and TomTom. They are available under the
+[Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Rebuilding them also uses
+pyarrow (Apache-2.0), s3fs (BSD-3-Clause) and Shapely (BSD-3-Clause).

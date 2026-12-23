@@ -7,7 +7,7 @@ from io import BytesIO
 import pandas as pd
 
 from .. import __version__
-from ..labels import capacity_sentence, period_label
+from ..labels import capacity_sentence, distance_basis, period_label
 from ..planning import Plan
 from ..scenario import ScenarioResult
 
@@ -30,7 +30,7 @@ def _settings(plan: Plan) -> list[tuple[str, object]]:
         ("Largest gap between paired shops (km)", config.pair_max_separation_km),
         ("Smallest saving for a pair (km)", config.pair_min_saving_km),
         ("Largest added distance per shop (km)", config.max_extra_km or "No limit"),
-        ("Distance basis", "Straight line, one way"),
+        ("Distance basis", distance_basis(plan.network)),
         ("Software version", __version__),
     ]
 

@@ -2,6 +2,7 @@ import pandas as pd
 import streamlit as st
 
 from pds_resilience.labels import period_label
+from pds_resilience.quality import REMOTE_GAP_M
 from pds_resilience.ui import charts, common
 
 base_method, config = common.current()
@@ -38,6 +39,15 @@ common.fact(slots[0], "Depot in the baseline plan", depot.name)
 common.fact(slots[1], "Distance", f"{base.assigned_km[index]:.1f} km")
 common.fact(slots[2], "Existing depot", network.depots[network.existing[index]].name)
 common.fact(slots[3], "Delivery partner", network.shop_ids[partner] if partner >= 0 else "None")
+
+gap_m, water = network.road.gap_km[index] * 1000, network.road.water[index]
+if water or gap_m > REMOTE_GAP_M:
+    place = f"inside a water body ({water})" if water else "away from any mapped road"
+    st.warning(
+        f"The recorded location of this shop is {place}. Its road distance is measured from the "
+        f"nearest road, {gap_m:,.0f} m away. Check the coordinates.",
+        icon=":material/wrong_location:",
+    )
 
 stock_side, info_side = st.columns([1, 1], gap="large")
 with stock_side:

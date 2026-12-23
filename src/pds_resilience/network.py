@@ -2,18 +2,42 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from enum import StrEnum
 from functools import cached_property
 
 import numpy as np
 from numpy.typing import NDArray
 
-from .geo import FloatArray
+from .geo import FloatArray, distance_matrix
 
 IntArray = NDArray[np.int64]
 BoolArray = NDArray[np.bool_]
 
 MEAN_PERIOD = "mean"
+
+
+class Metric(StrEnum):
+    """How distance is measured."""
+
+    ROAD = "Road"
+    STRAIGHT = "Straight line"
+
+
+@dataclass(frozen=True, slots=True)
+class RoadData:
+    """Road distances in kilometres and the point where each shop joins the road."""
+
+    from_depot: FloatArray
+    """Rows are shops, columns are depots."""
+
+    between_shops: FloatArray
+    """Entry ``[i, j]`` is the drive from shop ``i`` to shop ``j``."""
+
+    points: FloatArray
+    gap_km: FloatArray
+    water: tuple[str, ...]
+    release: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,16 +52,43 @@ class Depot:
 
 @dataclass(frozen=True)
 class Network:
-    """Shops, depots, demand and distances. Rows are shops, columns are depots."""
+    """Shops, depots, demand and distances.
+
+    Every method reads ``distances`` and ``between_shops``, so one switch of ``metric`` changes the
+    distance used by all of them.
+    """
 
     depots: tuple[Depot, ...]
     shop_ids: tuple[str, ...]
     epos_ids: tuple[str, ...]
     shop_coordinates: FloatArray
-    distances: FloatArray
     existing: IntArray
     monthly_demand: dict[str, FloatArray]
     source_mean_demand: FloatArray
+    road: RoadData
+    metric: Metric = Metric.ROAD
+
+    def measured_by(self, metric: Metric) -> Network:
+        """The same network with another kind of distance."""
+        return self if metric is self.metric else replace(self, metric=metric)
+
+    @cached_property
+    def distances(self) -> FloatArray:
+        """Kilometres to every shop (row) from every depot (column)."""
+        if self.metric is Metric.ROAD:
+            return self.road.from_depot
+        return distance_matrix(self.shop_coordinates, self.depot_coordinates)
+
+    @cached_property
+    def between_shops(self) -> FloatArray:
+        """Kilometres from every shop (row) to every other shop (column)."""
+        if self.metric is Metric.ROAD:
+            return self.road.between_shops
+        return distance_matrix(self.shop_coordinates, self.shop_coordinates)
+
+    @cached_property
+    def depot_coordinates(self) -> FloatArray:
+        return np.array([(depot.latitude, depot.longitude) for depot in self.depots])
 
     @property
     def n_shops(self) -> int:

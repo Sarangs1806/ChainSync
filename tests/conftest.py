@@ -2,6 +2,7 @@ import pytest
 
 from pds_resilience.config import PlannerConfig
 from pds_resilience.database import build_database, load_network
+from pds_resilience.network import Metric
 from pds_resilience.planning import Method, make_plan
 
 
@@ -13,7 +14,14 @@ def database(tmp_path_factory):
 
 @pytest.fixture(scope="session")
 def network(database):
+    """Measured by road, the default."""
     return load_network(database)
+
+
+@pytest.fixture(scope="session")
+def straight(network):
+    """The same network measured by straight line, as in the thesis."""
+    return network.measured_by(Metric.STRAIGHT)
 
 
 @pytest.fixture(scope="session")

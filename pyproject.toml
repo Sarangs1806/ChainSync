@@ -26,6 +26,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+roads = ["pyarrow>=17", "s3fs>=2024.6", "shapely>=2.0.5"]
 dev = ["mypy>=1.13", "pytest>=8.3", "pytest-cov>=6.0", "ruff>=0.9"]
 
 [tool.setuptools.dynamic]

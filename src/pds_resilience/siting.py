@@ -1,8 +1,12 @@
-"""Capacitated k-means for depot siting (thesis section 3.7).
+"""Capacitated clustering for depot siting (thesis section 3.7).
 
-The assignment step is solved exactly under capacity (constrained k-means, Bradley, Bennett
-and Demiriz, 2000) and the update step moves each site to the mean of its shops. Both steps
-lower the same squared-distance objective, so the procedure settles instead of cycling.
+Both versions repeat two steps: assign shops to sites exactly under capacity, then move each site to
+the centre of its shops. Each step lowers one shared objective, so the procedure settles.
+
+* Straight line: constrained k-means (Bradley, Bennett and Demiriz, 2000). The centre is the mean.
+* Road: a mean position has no road distance, and may fall in a river. The centre is the median
+  instead: the shop frontage with the smallest total drive to the shops of its group. The k-means
+  centroids are the starting point, improved by vertex substitution (Teitz and Bart, 1968).
 """
 
 from __future__ import annotations
@@ -18,7 +22,7 @@ from sklearn.metrics import silhouette_score
 from .config import PlannerConfig
 from .exact import solve_assignment
 from .geo import FloatArray, distance_matrix, from_plane, to_plane
-from .network import IntArray, Network
+from .network import IntArray, Metric, Network
 from .pairing import Pairing, pair_shops
 
 
@@ -37,7 +41,7 @@ class ClusterCountAnalysis:
 @dataclass(frozen=True)
 class SitePlan:
     sites: FloatArray
-    """Latitude and longitude of each proposed depot."""
+    """Latitude and longitude of each proposed depot. By road, always a point on a road."""
 
     assignment: IntArray
     distances: FloatArray
@@ -61,6 +65,10 @@ class SitePlan:
         return self.pairing.delivery_km
 
 
+def _silhouette(distances: FloatArray, labels: IntArray) -> float:
+    return float(silhouette_score(distances, labels, metric="precomputed"))
+
+
 def elbow_point(counts: FloatArray, values: FloatArray) -> int:
     """Return the elbow of a falling convex curve by the Kneedle rule.
 
@@ -72,24 +80,78 @@ def elbow_point(counts: FloatArray, values: FloatArray) -> int:
     return int(counts[np.argmax(1 - x - y)])
 
 
+def _site_options(network: Network) -> FloatArray:
+    """Kilometres from the road in front of every shop (row) to every shop (column)."""
+    gap = network.road.gap_km
+    options = network.between_shops - gap[:, None]
+    np.fill_diagonal(options, gap)
+    return options
+
+
+def _nearest_options(network: Network, centres: FloatArray) -> IntArray:
+    """The shop frontage closest to each centre, without repeats."""
+    distance = distance_matrix(network.road.points, centres)
+    chosen: list[int] = []
+    for column in distance.T:
+        column[chosen] = np.inf
+        chosen.append(int(column.argmin()))
+    return np.array(chosen, dtype=np.int64)
+
+
+def substitute(options: FloatArray, sites: IntArray, weights: FloatArray) -> IntArray:
+    """Swap one site at a time for a better option until no swap helps (Teitz and Bart, 1968).
+
+    ``options[c, i]`` is the cost of serving shop ``i`` from option ``c``.
+    """
+    sites = sites.copy()
+    cost = options * weights
+    k = len(sites)
+    while True:
+        current = cost[sites]
+        owner = current.argmin(axis=0)
+        ordered = np.sort(current, axis=0)
+        first = ordered[0]
+        second = ordered[1] if k > 1 else np.full_like(first, np.inf)
+        base = np.minimum(cost, first)
+        # When a site goes, its shops fall back on the newcomer or their second-best site.
+        fallback = np.minimum(cost, second) - base
+        totals = base.sum(axis=1)[:, None] + np.column_stack(
+            [fallback[:, owner == site].sum(axis=1) for site in range(k)]
+        )
+        option, site = divmod(int(totals.argmin()), k)
+        if totals[option, site] >= first.sum() - 1e-9:
+            return sites
+        sites[site] = option
+
+
 def analyse_cluster_count(
     network: Network, demand: FloatArray, config: PlannerConfig, max_clusters: int = 10
 ) -> ClusterCountAnalysis:
-    """Plain k-means for each k, with the usual measures for choosing k."""
+    """Clustering without capacity for each k, with the usual measures for choosing k."""
     coordinates = network.shop_coordinates
     reference = float(coordinates[:, 0].mean())
     plane = to_plane(coordinates, reference)
+    by_road = network.metric is Metric.ROAD
+    options = _site_options(network) if by_road else None
+    spread = (network.between_shops + network.between_shops.T) / 2
+    np.fill_diagonal(spread, 0.0)
     rows = []
     for k in range(1, max_clusters + 1):
         model = KMeans(n_clusters=k, n_init=10, random_state=config.random_seed).fit(plane)
         centres = from_plane(model.cluster_centers_, reference)
-        total = distance_matrix(coordinates, centres)[np.arange(len(plane)), model.labels_].sum()
-        load = np.bincount(model.labels_, weights=demand, minlength=k)
+        labels = model.labels_
+        if options is None:
+            total = distance_matrix(coordinates, centres)[np.arange(len(plane)), labels].sum()
+        else:
+            sites = substitute(options, _nearest_options(network, centres), np.ones(len(plane)))
+            labels = options[sites].argmin(axis=0)
+            total = options[sites].min(axis=0).sum()
+        load = np.bincount(labels, weights=demand, minlength=k)
         rows.append(
             {
                 "k": k,
                 "total_km": float(total),
-                "silhouette": float(silhouette_score(plane, model.labels_)) if k > 1 else np.nan,
+                "silhouette": _silhouette(spread, labels) if k > 1 else np.nan,
                 "largest_load": float(load.max() / config.new_site_capacity_kg),
             }
         )
@@ -123,14 +185,56 @@ def propose_sites(
 
     start = KMeans(n_clusters=k, n_init=10, random_state=config.random_seed)
     start.fit(plane, sample_weight=weights)
-    centres = start.cluster_centers_
-    unconstrained_loads = np.bincount(start.labels_, weights=demand, minlength=k)
+    if network.metric is Metric.ROAD:
+        options = _site_options(network)
+        chosen = _nearest_options(network, start.cluster_centers_)
+        chosen = substitute(options, chosen, weights)
+        free = options[chosen].argmin(axis=0)
+        chosen, iterations, converged = _capacitated_medians(
+            options, chosen, demand, weights, capacity, max_iterations
+        )
+        sites = network.road.points[chosen]
+    else:
+        free = start.labels_
+        centres, iterations, converged = _constrained_kmeans(
+            plane, start.cluster_centers_, demand, weights, capacity, max_iterations
+        )
+        sites = from_plane(centres, reference)
 
+    # Number the sites from north to south, so that they read in order on the map.
+    north_first = np.argsort(-sites[:, 0], kind="stable")
+    sites = sites[north_first]
+    if network.metric is Metric.ROAD:
+        distances = options[chosen[north_first]].T
+    else:
+        distances = distance_matrix(coordinates, sites)
+    # Sites are now fixed, so the final assignment minimises distance like every other plan.
+    assignment = solve_assignment(distances, demand, capacity).assignment
+    assigned_km = distances[np.arange(len(demand)), assignment]
+    return SitePlan(
+        sites=sites,
+        assignment=assignment,
+        distances=distances,
+        demand=demand,
+        capacity_kg=config.new_site_capacity_kg,
+        pairing=pair_shops(network.between_shops, demand, assignment, assigned_km, config),
+        iterations=iterations,
+        converged=converged,
+        unconstrained_loads=np.bincount(free, weights=demand, minlength=k),
+    )
+
+
+def _constrained_kmeans(
+    plane: FloatArray,
+    centres: FloatArray,
+    demand: FloatArray,
+    weights: FloatArray,
+    capacity: FloatArray,
+    max_iterations: int,
+) -> tuple[FloatArray, int, bool]:
+    k = len(centres)
     best = np.inf
-    converged = False
-    iterations = 0
-    while iterations < max_iterations and not converged:
-        iterations += 1
+    for iteration in range(1, max_iterations + 1):
         squared = ((plane[:, None, :] - centres[None, :, :]) ** 2).sum(axis=2)
         labels = solve_assignment(weights[:, None] * squared, demand, capacity).assignment
         total = np.bincount(labels, weights=weights, minlength=k)
@@ -141,34 +245,39 @@ def propose_sites(
             moved[used, axis] = sums[used] / total[used]
         inertia = float((weights * ((plane - moved[labels]) ** 2).sum(axis=1)).sum())
         if inertia >= best * (1 - 1e-4):
-            converged = True
-        else:
-            best, centres = inertia, moved
+            return centres, iteration, True
+        best, centres = inertia, moved
+    return centres, max_iterations, False
 
-    # Number the sites from north to south, so that they read in order on the map.
-    north_first = np.argsort(-centres[:, 1])
-    sites = from_plane(centres[north_first], reference)
-    distances = distance_matrix(coordinates, sites)
-    # Sites are now fixed, so the final assignment minimises distance like every other plan.
-    assignment = solve_assignment(distances, demand, capacity).assignment
-    assigned_km = distances[np.arange(len(demand)), assignment]
-    return SitePlan(
-        sites=sites,
-        assignment=assignment,
-        distances=distances,
-        demand=demand,
-        capacity_kg=config.new_site_capacity_kg,
-        pairing=pair_shops(coordinates, demand, assignment, assigned_km, config),
-        iterations=iterations,
-        converged=converged,
-        unconstrained_loads=unconstrained_loads,
-    )
+
+def _capacitated_medians(
+    options: FloatArray,
+    chosen: IntArray,
+    demand: FloatArray,
+    weights: FloatArray,
+    capacity: FloatArray,
+    max_iterations: int,
+) -> tuple[IntArray, int, bool]:
+    cost = options * weights
+    best = np.inf
+    for iteration in range(1, max_iterations + 1):
+        labels = solve_assignment(cost[chosen].T, demand, capacity).assignment
+        moved = np.array(
+            [
+                cost[:, labels == site].sum(axis=1).argmin() if (labels == site).any() else option
+                for site, option in enumerate(chosen)
+            ]
+        )
+        total = float(cost[moved[labels], np.arange(len(labels))].sum())
+        if total >= best * (1 - 1e-4):
+            return chosen, iteration, True
+        best, chosen = total, moved
+    return chosen, max_iterations, False
 
 
 def site_table(plan: SitePlan, network: Network) -> pd.DataFrame:
     """One row per proposed site, with the nearest depot in use today."""
-    depot_coordinates = np.array([(d.latitude, d.longitude) for d in network.depots])
-    to_depot = distance_matrix(plan.sites, depot_coordinates)
+    to_depot = distance_matrix(plan.sites, network.depot_coordinates)
     nearest = to_depot.argmin(axis=1)
     k = len(plan.sites)
     shops = np.bincount(plan.assignment, minlength=k)
