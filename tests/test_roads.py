@@ -5,6 +5,7 @@ import pytest
 
 from pds_resilience.database import DataError, build_database, read_table
 from pds_resilience.geo import distance_matrix
+from pds_resilience.network import Metric
 from pds_resilience.quality import REMOTE_GAP_M
 from pds_resilience.roads import lorry_directions, measure
 
@@ -15,7 +16,8 @@ def test_road_is_never_shorter_than_the_straight_line(network, straight):
     assert np.isfinite(network.between_shops).all()
 
 
-def test_model_agrees_with_the_measured_sample(network, database):
+def test_model_agrees_with_the_measured_sample(supplied, database):
+    network = supplied.epos.measured_by(Metric.ROAD)
     sample = read_table("road_distance_sample", database)
     shop = [network.epos_ids.index(epos) for epos in sample["epos_id"]]
     model = network.distances[shop, network.depot_codes.index("KYD")]
@@ -25,9 +27,9 @@ def test_model_agrees_with_the_measured_sample(network, database):
 
 def test_misplaced_shops_are_listed(network, database):
     findings = read_table("data_finding", database).set_index("finding_id")
-    assert sum(bool(water) for water in network.road.water) == 11
-    assert findings.loc["shops-in-water", "evidence"].startswith("11 shops")
-    remote = network.road.gap_km * 1000 > REMOTE_GAP_M
+    assert sum(bool(water) for water in network.road.water) == 10
+    assert findings.loc["shops-in-water", "evidence"].startswith("1 shop(s): 11KYD225")
+    remote = (network.road.gap_km * 1000 > REMOTE_GAP_M) & ~network.assumed_location
     on_land = np.array([not water for water in network.road.water])
     assert findings.loc["shops-off-road", "evidence"].startswith(f"{(remote & on_land).sum()} ")
 

@@ -21,7 +21,13 @@ from reportlab.platypus import (
 )
 
 from .. import __version__
-from ..labels import distance_basis, period_label, scenario_sentence, signed_km
+from ..labels import (
+    distance_basis,
+    location_note,
+    period_label,
+    scenario_sentence,
+    signed_km,
+)
 from ..planning import Plan
 from ..scenario import ScenarioResult
 
@@ -196,8 +202,9 @@ def scenario_pdf(result: ScenarioResult) -> bytes:
     story += [
         Spacer(1, 5 * mm),
         Paragraph(
-            f"{distance_basis(plan.network)} in kilometres. This is planning support: check road "
-            "access, stock and staffing before changing any real allocation.",
+            f"{distance_basis(plan.network)} in kilometres. {location_note(plan.network)} "
+            "This is planning support: check road access, stock and staffing before changing any "
+            "real allocation.",
             small,
         ),
     ]

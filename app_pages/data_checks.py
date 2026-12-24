@@ -1,7 +1,9 @@
+import numpy as np
 import pandas as pd
 import streamlit as st
 
-from pds_resilience.database import read_table
+from pds_resilience.database import load_supplied_data, read_table
+from pds_resilience.labels import location_note
 from pds_resilience.network import Metric
 from pds_resilience.quality import REMOTE_GAP_M
 from pds_resilience.ui import common, maps
@@ -38,13 +40,43 @@ with findings_tab:
 with places_tab:
     road = network.road
     chosen = [
-        i for i in range(network.n_shops) if road.water[i] or road.gap_km[i] * 1000 > REMOTE_GAP_M
+        i
+        for i in np.flatnonzero(~network.assumed_location).tolist()
+        if road.water[i] or road.gap_km[i] * 1000 > REMOTE_GAP_M
     ]
     chosen.sort(key=lambda i: (not road.water[i], -road.gap_km[i]))
     in_water = sum(bool(road.water[i]) for i in chosen)
+    assumed = np.flatnonzero(network.assumed_location).tolist()
+    if assumed:
+        st.subheader("Assumed locations")
+        st.markdown(
+            f"{location_note(network)} Each shop is placed inside the area of its own office. To "
+            "replace them, fill in this list with surveyed coordinates."
+        )
+        st.download_button(
+            f"Download the {len(assumed)} shops to survey (CSV)",
+            pd.DataFrame(
+                {
+                    "shop_id": [network.shop_ids[i] for i in assumed],
+                    "office": [network.depots[network.existing[i]].name for i in assumed],
+                    "assumed_latitude": network.shop_coordinates[assumed, 0],
+                    "assumed_longitude": network.shop_coordinates[assumed, 1],
+                    "surveyed_latitude": "",
+                    "surveyed_longitude": "",
+                }
+            )
+            .round(6)
+            .to_csv(index=False)
+            .encode(),
+            "city_shops_to_survey.csv",
+            "text/csv",
+            icon=":material/download:",
+            on_click="ignore",
+        )
+    st.subheader("Doubtful locations")
     st.markdown(
-        f"**{len(chosen)} shops need their coordinates checked.** {in_water} are recorded inside a "
-        f"river, lake or backwater, and {len(chosen) - in_water} are on land but more than "
+        f"**{len(chosen)} other shops need their coordinates checked.** {in_water} recorded inside "
+        f"a river, lake or backwater, and {len(chosen) - in_water} on land but more than "
         f"{REMOTE_GAP_M} m from a mapped road. Each one is measured from the nearest road that "
         "connects to the network, plus the straight gap to it."
     )
@@ -92,8 +124,8 @@ with places_tab:
 @st.cache_data(show_spinner="Repeating the earlier calculations...")
 def tables():
     # The thesis measured straight lines, so its results can only be compared on that basis.
-    thesis = common.network(Metric.STRAIGHT)
-    return reproduction_table(thesis), correction_table(thesis)
+    supplied = load_supplied_data()
+    return reproduction_table(supplied), correction_table(common.network(Metric.STRAIGHT), supplied)
 
 
 with results_tab:
@@ -124,14 +156,18 @@ with results_tab:
             "peak_utilisation": st.column_config.NumberColumn(
                 "Busiest depot",
                 format="%.0f%%",
-                help="Measured with the corrected demand.",
+                help="Measured with the ePOS demand.",
+            ),
+            "unserved": st.column_config.NumberColumn(
+                "Shops left out",
+                help="The original script drops a shop when no depot has room for it.",
             ),
         },
         "corrected",
     )
     st.markdown(
-        "The original script added each paired run twice, once per shop. Its mean demand was the "
-        "right one, but its monthly runs used records filed under the wrong shops."
+        "The original script added each paired run twice, once per shop. Its demand figures do not "
+        "match the quantities on the ePOS portal, which this app uses instead."
     )
 
 with source_tab:

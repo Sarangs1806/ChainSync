@@ -1,7 +1,7 @@
 # Data dictionary
 
-`data/pds_network.db` is an SQLite 3 database built from the workbooks in `data/raw/`. Never edit it
-by hand. Change a workbook, then run:
+`data/pds_network.db` is an SQLite 3 database built from the files in `data/raw/`. Never edit it
+by hand. Change a source file, then run:
 
 ```
 python scripts/build_database.py
@@ -25,15 +25,16 @@ new one is complete. The definition is in `database/schema.sql`.
 
 ### `shop` (964 rows)
 
+Every shop in the project's list. 22 of them issued nothing in any month and are left out of the plans.
+
 | Column | Type | Description |
 |---|---|---|
 | `shop_id` | text, key | Local shop code, or the ePOS number where no local code exists |
 | `epos_id` | text | ePOS shop number |
 | `latitude`, `longitude` | real | Degrees |
-| `recorded_depot_code` | text, refers to `depot` | Depot coded in the source |
-| `existing_depot_code` | text, refers to `depot` | Existing depot: as recorded, but **modelled** for the shops coded CNK, CSK and TKD; see `docs/VALIDATION.md`, section 2.4 |
-| `source_mean_demand_kg` | real | Mean demand as supplied. It identifies the monthly records of each shop; see section 2.2 |
-| `demand_filed_under` | text or empty | Shop code beside this shop's monthly records in the workbook. Empty when it has no records and the months are estimated |
+| `location_from` | text | Shop code beside this location in the workbook. It differs from `shop_id` only for city shops, whose locations are assumed; see `docs/VALIDATION.md`, section 2.4 |
+| `existing_depot_code` | text, refers to `depot` | Depot of the office the shop belongs to |
+| `source_mean_demand_kg` | real | Mean demand in the earlier workbook. Used only to reproduce the earlier results; see section 2.2 |
 | `source_row` | integer | Row order in the source file |
 
 ### `monthly_demand` (11,568 rows)
@@ -42,8 +43,8 @@ new one is complete. The definition is in `database/schema.sql`.
 |---|---|---|
 | `shop_id` | text, key, refers to `shop` | Shop |
 | `period` | text, key | Month as `YYYY-MM`, from 2024-09 to 2025-08 |
-| `demand_kg` | real | Demand in that month, kg, after the records were moved to their shops |
-| `source_demand_kg` | real | Figure beside this shop in the workbook. Used only to reproduce the earlier results |
+| `demand_kg` | real | Rice and wheat issued in that month according to ePOS, kg |
+| `source_demand_kg` | real | Figure for this shop in the earlier workbook. Used only to reproduce the earlier results |
 
 ### `road_distance_sample` (30 rows)
 
@@ -62,9 +63,9 @@ Where each depot and shop joins the road network.
 | `road_class`, `road_name` | text | Road at the joining point |
 | `water` | text | Water body that contains the recorded location, or empty |
 
-### `source_file` (5 rows)
+### `source_file` (6 rows)
 
-Name, SHA-256 checksum, row count and purpose of each source workbook.
+Name, SHA-256 checksum, row count and purpose of each source file.
 
 ### `data_finding`
 
@@ -77,13 +78,26 @@ Results of the automatic data checks: severity, title, evidence and how it was h
 | `v_shop_mean_demand` | Mean and peak monthly demand of each shop |
 | `v_monthly_total` | Total demand of each month |
 
+## Demand from ePOS
+
+`data/raw/epos_monthly_demand.csv` is made by `scripts/fetch_epos_demand.py` from the public offtake report
+of the ePOS portal. It has one row per shop and month, for every shop of the district (12,713 rows):
+
+| Column | Content |
+|---|---|
+| `period` | Month as `YYYY-MM` |
+| `office_code` | ePOS code of the supply office: 57 CNK, 58 CSK, 59 TKD, 60 KYD, 61 VDK, 78 TSY |
+| `epos_id` | ePOS shop number |
+| `issued_kg` | Rice and wheat issued to card holders, all categories |
+| `delivered_kg` | Rice and wheat received by the shop, columns RECEIPT and EXTRA |
+
 ## Source workbooks
 
 | File | Original in Phase 4 | Content |
 |---|---|---|
 | `depot_capacity.xlsx` | `Kozhikode depot capacity.xlsx` | Depot locations and capacities |
-| `shop_static_demand.xlsx` | `Full list with demand without splitting.xlsx` | Shop locations, depot codes, supplied mean demand |
-| `shop_monthly_demand.xlsx` | `Monthly demand shop.xlsx` | Demand of each shop by month |
+| `shop_static_demand.xlsx` | `Full list with demand without splitting.xlsx` | Shop locations, depot codes, earlier mean demand |
+| `shop_monthly_demand.xlsx` | `Monthly demand shop.xlsx` | Earlier demand of each shop by month |
 | `shop_id_crosswalk.xlsx` | `Updated remaining coordinates.xlsx` | Local shop codes and ePOS numbers |
 | `road_distance_sample.xlsx` | `Distance.xlsx` | Road distances for 30 shops |
 

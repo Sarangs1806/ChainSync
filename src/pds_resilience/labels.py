@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from .config import MODELLED_SHOP_COUNTS
+from .config import ASSUMED_LOCATION_OFFICES
 from .network import MEAN_PERIOD, Metric, Network
 from .planning import Plan
 from .scenario import ScenarioResult
@@ -21,14 +21,15 @@ def distance_basis(network: Network) -> str:
     return f"One-way {kind} distance"
 
 
-def existing_note(network: Network) -> str:
-    """What the existing assignment is. Shown wherever a figure is measured against it."""
-    counts = ", ".join(f"{code} {count}" for code, count in MODELLED_SHOP_COUNTS.items())
+def location_note(network: Network) -> str:
+    """Which locations are assumed. Shown wherever distances are compared or exported."""
+    names = [d.name for d in network.depots if d.code in ASSUMED_LOCATION_OFFICES]
+    if not names:
+        return "Shop locations are as supplied."
     return (
-        f"The existing assignment is modelled for the {network.modelled.sum()} shops of the three "
-        f"Kozhikode city depots, because their locations in the source look generated. It is the "
-        f"most compact arrangement with the shop counts of the thesis ({counts}). The "
-        "other shops keep their recorded depot."
+        f"The locations of the {network.assumed_location.sum()} shops of {', '.join(names[:-1])} "
+        f"and {names[-1]} are assumed, because no source gives them. Their distances are "
+        "provisional."
     )
 
 

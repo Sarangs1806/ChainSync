@@ -1,6 +1,6 @@
 # PDS Resilience Platform
 
-A planning tool for the Public Distribution System (PDS) in Kozhikode district, Kerala. It assigns 964
+A planning tool for the Public Distribution System (PDS) in Kozhikode district, Kerala. It assigns 942
 ration shops to 6 depots so that road distance is short and no depot exceeds its capacity, and
 shows what happens when a depot closes, demand changes or new depots are built.
 
@@ -23,16 +23,21 @@ Plans can be downloaded as Excel workbooks, and closure scenarios as PDF reports
 
 ## Results on mean monthly demand
 
+Demand is the rice and wheat issued by each shop from September 2024 to August 2025, as published on the
+[ePOS portal](https://epos.kerala.gov.in/) of the Kerala government.
+
 | Plan | Road distance | Straight line | Fullest depot, by road |
 |---|---:|---:|---:|
-| Existing (modelled) | 13,585 km | 10,672 km | 95% |
-| Nearest depot, capacity ignored | 11,342 km | 8,709 km | 137% |
-| **Penalty heuristic** | **11,777 km** | **9,053 km** | **100%** |
-| Exact optimum | 11,659 km | 8,953 km | 100% |
+| Existing assignment | 13,256 km | 10,409 km | 255% |
+| Nearest depot, capacity ignored | 11,120 km | 8,542 km | 193% |
+| **Penalty heuristic** | **12,578 km** | **9,890 km** | **100%** |
+| Exact optimum | 12,416 km | 9,757 km | 100% |
 
-The existing assignment is **modelled** for the 375 shops of the three Kozhikode city depots, because
-their locations in the source data look generated. All distances for these shops are provisional until
-surveyed coordinates are available.
+The average month fills 95% of all depot capacity, and two months of the year exceed it. The capacities need
+to be confirmed.
+
+The locations of the shops of CRO North, CRO South and TSO Kozhikode are **assumed**, because no source
+gives them. Their distances are provisional until surveyed coordinates are available.
 
 The thesis measures straight lines. The app measures by road unless the Distance setting is changed.
 Some of these figures differ from the thesis, and some points in the source data need confirmation.
@@ -85,15 +90,16 @@ src/pds_resilience/     Planning engine, independent of the interface
     pairing, planning   Delivery pairing and plan measures
     siting              Capacitated clustering for new depot sites
     scenario, tradeoff  Closures, monthly demand and trade-off curves
-    alignment, baseline Demand realignment and the modelled existing assignment
+    epos                Reads shop quantities from the ePOS portal
+    placement           Places the city shops inside their office's area
     database, quality   Database build and data checks
     validation          Reproduction of the Phase 4 results
     reports/, ui/       Excel and PDF exports, charts and maps
-data/raw/               Source workbooks
+data/raw/               ePOS quantities and source workbooks
 data/roads/             Road distances between all depots and shops
 data/pds_network.db     Database built from these files
 database/schema.sql     Database definition
-scripts/                Commands that rebuild the road distances and the database
+scripts/                Commands that fetch the demand and rebuild the distances and the database
 tests/                  Automated tests
 docs/                   Method, validation and data dictionary
 ```
@@ -124,8 +130,14 @@ ruff check .
 mypy
 ```
 
-To use new demand data, replace the workbooks in `data/raw/`, keep the column names, and run
-`python scripts/build_database.py`.
+To download the demand from the ePOS portal again, which takes about ten minutes:
+
+```
+python scripts/fetch_epos_demand.py 2024-09 2025-08
+python scripts/build_database.py
+```
+
+The earlier workbooks cover the same 12 months, and the build expects both to agree on the months.
 
 After correcting or adding a shop or depot location, measure the road distances again first. This
 downloads about 50 MB and takes a minute or two:

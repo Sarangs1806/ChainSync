@@ -11,7 +11,7 @@ from .network import MEAN_PERIOD, Network
 from .planning import balanced_plan, evaluate
 
 DEFAULT_WEIGHTS = (0.0, 0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 8.0)
-DEFAULT_LIMITS = (1.0, 0.95, 0.9, 0.85, 0.8, 0.75)
+DEFAULT_LIMITS = (1.0, 0.99, 0.98, 0.97, 0.96, 0.9, 0.8)
 
 
 def penalty_curve(

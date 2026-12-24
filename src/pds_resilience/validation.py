@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 from .geo import FloatArray, distance_matrix
-from .network import IntArray, Metric, Network
+from .network import IntArray, Metric, Network, SuppliedData
 from .planning import Method, make_plan
 
 # Values read from the Phase 4 output workbooks.
@@ -125,10 +125,9 @@ def phase4_monthly_moves(network: Network, baseline: IntArray, demand: FloatArra
     return int((assignment != baseline).sum())
 
 
-def reproduction_table(network: Network) -> pd.DataFrame:
+def reproduction_table(data: SuppliedData) -> pd.DataFrame:
     """Compare the Phase 4 output files with a fresh run of the original rules."""
-    network = network.measured_by(Metric.STRAIGHT)
-    supplied = network.source_mean_demand
+    network, supplied = data.network, data.mean_demand
     six = phase4_pair_first(network, supplied)
     five = phase4_pair_first(network, supplied, ("CSK",))
     nearest = make_plan(network, Method.NEAREST)
@@ -140,7 +139,7 @@ def reproduction_table(network: Network) -> pd.DataFrame:
             "Shops moved over 12 months",
             sum(PHASE4_MONTHLY_MOVES.values()),
             sum(
-                phase4_monthly_moves(network, six.assignment, network.source_monthly_demand[period])
+                phase4_monthly_moves(network, six.assignment, network.demand(period))
                 for period in PHASE4_MONTHLY_MOVES
             ),
         ),
@@ -150,47 +149,47 @@ def reproduction_table(network: Network) -> pd.DataFrame:
     return table
 
 
-def correction_table(network: Network) -> pd.DataFrame:
+def correction_table(network: Network, data: SuppliedData) -> pd.DataFrame:
     """Show what each correction does to the six-depot plan, one step at a time."""
     network = network.measured_by(Metric.STRAIGHT)
-    supplied, true = network.source_mean_demand, network.mean_demand
-    original = phase4_pair_first(network, supplied)
-    aligned = phase4_pair_first(network, true)
-    heuristic = make_plan(network, Method.HEURISTIC)
-    exact = make_plan(network, Method.EXACT)
+    listed = data.epos
+    operating = listed.subset(listed.mean_demand > 0)
+    original = phase4_pair_first(data.network, data.mean_demand)
+    demand = phase4_pair_first(operating, operating.mean_demand)
+    placed = phase4_pair_first(network, network.mean_demand)
 
-    def peak(assignment: IntArray) -> float:
-        loads = np.bincount(assignment, weights=true, minlength=network.n_depots)
-        return float((loads / network.capacity).max())
-
-    def direct(assignment: IntArray) -> float:
-        return float(network.distances[np.arange(network.n_shops), assignment].sum())
+    def step(label: str, basis: Network, plan: Phase4Result, km: float) -> dict[str, object]:
+        served = plan.assignment >= 0
+        rows = np.flatnonzero(served)
+        loads = np.bincount(
+            plan.assignment[rows], basis.mean_demand[rows], minlength=basis.n_depots
+        )
+        return {
+            "step": label,
+            "delivery_km": km,
+            "direct_km": basis.distances[rows, plan.assignment[rows]].sum(),
+            "peak_utilisation": (loads / basis.capacity).max(),
+            "unserved": int((~served).sum()),
+        }
 
     rows = [
-        (
-            "Original script as reported",
-            original.reported_km,
-            direct(original.assignment),
-            peak(original.assignment),
-        ),
-        (
-            "Paired runs counted once",
-            original.corrected_km,
-            direct(original.assignment),
-            peak(original.assignment),
-        ),
-        (
-            "Demand records moved to their shops",
-            aligned.corrected_km,
-            direct(aligned.assignment),
-            peak(aligned.assignment),
-        ),
-        (
-            "This package, penalty heuristic",
-            heuristic.delivery_km,
-            heuristic.direct_km,
-            heuristic.peak_utilisation,
-        ),
-        ("This package, exact optimum", exact.delivery_km, exact.direct_km, exact.peak_utilisation),
+        step("Original script as reported", listed, original, original.reported_km),
+        step("Paired runs counted once", listed, original, original.corrected_km),
+        step("ePOS demand, closed shops left out", operating, demand, demand.corrected_km),
+        step("City shops placed in their office's area", network, placed, placed.corrected_km),
     ]
-    return pd.DataFrame(rows, columns=["step", "delivery_km", "direct_km", "peak_utilisation"])
+    for label, method in (
+        ("This package, penalty heuristic", Method.HEURISTIC),
+        ("This package, exact optimum", Method.EXACT),
+    ):
+        plan = make_plan(network, method)
+        rows.append(
+            {
+                "step": label,
+                "delivery_km": plan.delivery_km,
+                "direct_km": plan.direct_km,
+                "peak_utilisation": plan.peak_utilisation,
+                "unserved": 0,
+            }
+        )
+    return pd.DataFrame(rows)

@@ -19,18 +19,17 @@ CREATE TABLE shop (
     epos_id                TEXT UNIQUE,
     latitude               REAL NOT NULL CHECK (latitude BETWEEN -90 AND 90),
     longitude              REAL NOT NULL CHECK (longitude BETWEEN -180 AND 180),
-    recorded_depot_code    TEXT NOT NULL REFERENCES depot (depot_code),   -- as supplied
-    existing_depot_code    TEXT NOT NULL REFERENCES depot (depot_code),   -- modelled for the city
-    source_mean_demand_kg  REAL NOT NULL,   -- as supplied
-    demand_filed_under     TEXT,            -- shop code beside its monthly records; NULL if none
+    location_from          TEXT NOT NULL,   -- shop code beside this location in the source
+    existing_depot_code    TEXT NOT NULL REFERENCES depot (depot_code),
+    source_mean_demand_kg  REAL NOT NULL,   -- earlier workbook; for validation only
     source_row             INTEGER NOT NULL UNIQUE
 );
 
 CREATE TABLE monthly_demand (
     shop_id    TEXT NOT NULL REFERENCES shop (shop_id),
     period     TEXT NOT NULL CHECK (period GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]'),
-    demand_kg  REAL NOT NULL CHECK (typeof(demand_kg) = 'real' AND demand_kg >= 0),
-    source_demand_kg  REAL NOT NULL,        -- as supplied, before realignment
+    demand_kg  REAL NOT NULL CHECK (typeof(demand_kg) = 'real' AND demand_kg >= 0),  -- ePOS
+    source_demand_kg  REAL NOT NULL,        -- earlier workbook; for validation only
     PRIMARY KEY (shop_id, period)
 ) WITHOUT ROWID;
 

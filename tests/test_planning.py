@@ -7,6 +7,7 @@ import pytest
 from pds_resilience.assignment import (
     assign_by_penalty,
     depot_loads,
+    improve,
     minimise_penalised_total,
     penalised_cost,
     relieve_overloads,
@@ -86,6 +87,29 @@ def test_heuristic_is_close_to_the_proven_bound(network, metric):
     assert exact.optimality_gap <= 1e-3
 
 
+def test_two_shops_are_exchanged_when_neither_can_move_alone():
+    distances = np.array([[10.0, 1.0], [2.0, 12.0], [1.0, 9.0]])
+    demand, capacity = np.array([5.0, 4.0, 3.0]), np.array([8.0, 5.0])
+    result = improve(np.array([0, 1, 0]), distances, demand, capacity, np.ones((3, 2), dtype=bool))
+    assert result.tolist() == [1, 0, 0]
+
+
+def test_local_search_only_shortens_and_respects_limits():
+    rng = np.random.default_rng(11)
+    for _ in range(20):
+        distances = rng.uniform(1, 20, (30, 4))
+        demand = rng.uniform(1, 5, 30)
+        start = rng.integers(0, 4, 30)
+        capacity = np.maximum(depot_loads(start, demand, 4), demand.sum() * 0.26)
+        allowed = rng.random((30, 4)) < 0.8
+        allowed[np.arange(30), start] = True
+        result = improve(start, distances, demand, capacity, allowed)
+        rows = np.arange(30)
+        assert distances[rows, result].sum() < distances[rows, start].sum()
+        assert (depot_loads(result, demand, 4) <= capacity + 1e-6).all()
+        assert allowed[rows, result].all()
+
+
 def test_relief_never_overfills_another_depot(network):
     demand = network.demand("2025-02")
     start = make_plan(network, Method.NEAREST, period="2025-02").assignment
@@ -111,7 +135,7 @@ def test_distance_limit_is_respected_and_overload_stays_visible(network):
 
 def test_penalised_search_never_raises_its_objective(network, baseline):
     def objective(assignment, alpha):
-        km = np.bincount(assignment, network.distances[np.arange(964), assignment], 6)
+        km = np.bincount(assignment, network.distances[np.arange(network.n_shops), assignment], 6)
         load = np.bincount(assignment, network.mean_demand, 6)
         return (km * (1 + alpha * load / network.capacity)).sum()
 
@@ -130,14 +154,18 @@ def test_penalised_search_never_raises_its_objective(network, baseline):
 
 
 def test_larger_penalty_weight_buys_balance_with_distance(network, config):
-    light, heavy = (balanced_plan(network, alpha, config) for alpha in (0.0, 5.0))
+    # At full demand the depots are 95% full, which leaves no room to balance.
+    quiet = replace(
+        network, monthly_demand={p: kg * 0.75 for p, kg in network.monthly_demand.items()}
+    )
+    light, heavy = (balanced_plan(quiet, alpha, config) for alpha in (0.0, 5.0))
     assert heavy.peak_utilisation < light.peak_utilisation
     assert heavy.direct_km > light.direct_km
 
 
 def test_frontier_costs_more_distance_as_the_ceiling_falls(network, config):
-    frontier = efficient_frontier(network, config, limits=(1.0, 0.9, 0.5))
-    assert frontier["setting"].tolist() == [1.0, 0.9]  # 50% cannot hold the demand
+    frontier = efficient_frontier(network, config, limits=(1.0, 0.97, 0.5))
+    assert frontier["setting"].tolist() == [1.0, 0.97]  # 50% cannot hold the demand
     assert frontier["direct_km"].is_monotonic_increasing
 
 
@@ -187,14 +215,13 @@ def test_invalid_settings_are_refused(changes):
 def test_headline_figures_match_the_documents(network, straight):
     """README.md and docs/VALIDATION.md quote these totals."""
     expected = {
-        Method.RECORDED: (14_322, 11_346),
-        Method.EXISTING: (13_585, 10_672),
-        Method.NEAREST: (11_342, 8_709),
-        Method.HEURISTIC: (11_777, 9_053),
-        Method.EXACT: (11_659, 8_953),
+        Method.EXISTING: (13_256, 10_409),
+        Method.NEAREST: (11_120, 8_542),
+        Method.HEURISTIC: (12_578, 9_890),
+        Method.EXACT: (12_416, 9_757),
     }
     for method, (by_road, by_line) in expected.items():
         # Two exact plans can differ within the solver's 0.1% tolerance.
-        tolerance = 12 if method is Method.EXACT else 0.6
+        tolerance = 13 if method is Method.EXACT else 0.6
         assert make_plan(network, method).direct_km == pytest.approx(by_road, abs=tolerance)
         assert make_plan(straight, method).direct_km == pytest.approx(by_line, abs=tolerance)

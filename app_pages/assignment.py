@@ -1,7 +1,7 @@
 import pandas as pd
 import streamlit as st
 
-from pds_resilience.labels import capacity_sentence, existing_note, period_label
+from pds_resilience.labels import capacity_sentence, location_note, period_label
 from pds_resilience.network import MEAN_PERIOD
 from pds_resilience.planning import Method
 from pds_resilience.reports import plan_workbook
@@ -68,7 +68,7 @@ with right:
         "Delivery distance pairs nearby shops on one vehicle. Tonne-km weighs each "
         "kilometre by the load carried."
     )
-    st.caption(existing_note(network) + " Recorded codes are the depot codes as supplied.")
+    st.caption(location_note(network))
 
 st.divider()
 st.subheader("Distance against balance")
@@ -119,7 +119,7 @@ with shop_tab:
         ],
         "assignment_shops",
     )
-    st.caption("From is the depot in the modelled existing assignment.")
+    st.caption("From is the depot in the existing assignment.")
 st.download_button(
     "Download this plan (Excel)",
     data=lambda: plan_workbook(plan, plans[Method.EXISTING]),

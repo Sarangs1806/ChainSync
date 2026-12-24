@@ -17,7 +17,7 @@ workbooks:
 | Shops moved, each of 12 months | 567 in total | 567, and all 12 months agree |
 
 The six-depot assignment also agrees shop by shop, 964 of 964. The planner therefore starts from the
-same data and logic, and the differences below come from specific corrections.
+same logic, and the differences below come from specific corrections.
 
 ## 2. Corrections
 
@@ -33,103 +33,110 @@ shop. Counting each run once:
 | Six depots | 10,033 km | 6,883 km |
 | CRO South closed | 10,401 km | 7,082 km |
 
-### 2.2 Monthly demand was filed under the wrong shops
+### 2.2 The earlier demand figures do not match the ePOS portal
 
-The supplied mean demand should equal the average of the 12 monthly values beside the same shop. It
-does so for none of the 964 shops. For 927 shops it equals the average of the records beside a
-*different* shop exactly, in long unbroken blocks. Example: the mean of 11KYD001, 8,964 kg, belongs to
-the records that stand beside 2159332. The records beside 11KYD001 average 13,809 kg.
+The thesis names the ePOS portal (AePDS Kerala) as the source of demand. Its public offtake report [A]
+gives the stock issued by every shop in every month. For the open shops, September 2024 to August 2025:
 
-One of the two columns had moved. The records themselves show which. Shops of one office share a
-seasonal pattern, because their stock is released together, so correctly filed records should change
-pattern where the shop codes change office.
-
-| Position of the monthly records | Shifts that fit the offices at least as well |
+| Compared with the quantity issued on ePOS | Correlation |
 |---|---:|
-| As filed in the workbook | 43% (no better than chance) |
-| Moved beside their own mean | 0.1% |
+| Monthly figures in the earlier workbook, as filed | -0.05 |
+| Separate mean demand column in the earlier workbook | 0.02 |
+| ePOS itself, first month against last month | 0.98 |
 
-Once the records are moved, two of the strongest breaks in the monthly table fall within one row of the
-first CNK shop and the first TKD shop.
+A shop that is large in one month is large in the others, so real figures for the same shops would agree
+closely. The earlier figures do not. Four months were also searched for the same figures under other
+shops, for several card categories. No record agreed with any shop in the right months.
 
-**Resolution.** The mean column is taken as correct and the records are moved to it
-(`src/pds_resilience/alignment.py`):
+Version 1.2 moved the earlier records between shops until they agreed with the supplied means. That made
+the workbooks agree with each other, but ePOS does not support the result, so the step has been removed.
 
-- 927 shops are recognised by their mean.
-- 14 shops have a mean that was edited by hand, 9 of them by a round 1,000 to 2,100 kg. Their records
-  are recognised by position, between two recognised neighbours, and the mean is recalculated.
-- 23 Thamarassery shops, 11TMY100 to 11TMY122, have a mean but no records that lead to it. Their mean
-  is spread over the months in the proportions of the other Thamarassery shops. Their monthly figures
-  are estimates.
-- The records left over, 23 rows, are not used.
+**Resolution.** Demand is now the rice and wheat issued by each shop according to ePOS, over all card
+categories. Atta, sugar and kerosene are not counted.
 
-The workbook in `data/raw` is unchanged. The database keeps both versions side by side.
+| | Earlier workbook | ePOS |
+|---|---:|---:|
+| Average month, shops in the list | 6,864 t (supplied means) | 9,260 t |
+| 11KYD001, monthly average | 8,964 kg or 13,809 kg | 15,809 kg |
 
-**Still open.** This is strong evidence, not proof. Compare a few shops with the ePOS portal: for
-11KYD001, September 2024 to August 2025 should average 8,964 kg, not 13,809 kg.
+- 22 listed shops issued nothing in any month. They are treated as closed and left out, so plans cover 942
+  shops.
+- 17 shops on ePOS are not in the shop list. They issued 1.2% of the district total. Their locations are not
+  known, so they are left out.
+- Over the year the shops received 5% more than they issued. Deliveries swing from month to month, so
+  the quantity issued is used.
 
-Versions 1.0 and 1.1 did the opposite: they trusted the position of the monthly records and
-recalculated the mean. Their results differ slightly for that reason.
+The figures are in `data/raw/epos_monthly_demand.csv`. `scripts/fetch_epos_demand.py` downloads them again.
+The earlier workbooks are kept only to reproduce the results in section 1.
+
+**Consequence.** An average month fills 95% of the capacity of all six depots together. Demand in September
+2024 (10,111 t) and August 2025 (11,139 t) is above their combined 9,731 t, so no assignment can fit those
+months. Confirm with Supplyco whether the supplied capacities are storage at one time or throughput per
+month. A godown that is filled more than once a month can supply more than its storage.
+
+[A] Food, Civil Supplies and Consumer Affairs Department, Government of Kerala. *AePDS Kerala*, offtake
+report. <https://epos.kerala.gov.in/Offtake_Report.jsp>, read on 24 December 2026.
 
 ### 2.3 The number of new depots
 
 The k-means script chose k = 7 as the *smallest* second difference of the distance curve. An elbow is
 where the curve bends most, so the rule selected the opposite. The Kneedle rule gives 3 for k from 1
-to 10. Three sites of 1,576 t cannot hold a mean demand of 6,864 t; five can. The planner recommends
-5, and any number can still be selected.
+to 10. Capacity needs more: the average demand of 9,260 t fills 5.9 sites of 1,576 t. The planner recommends
+6, and any number can still be selected.
 
 | Sites | Direct distance | Delivery distance | Fullest site |
 |---:|---:|---:|---:|
-| 5 | 7,387 km | 5,529 km | 99% |
-| 6 | 6,688 km | 5,090 km | 93% |
-| 7 | 6,158 km | 4,724 km | 92% |
+| 6 | 6,623 km | 5,998 km | 100% |
+| 7 | 6,044 km | 5,470 km | 100% |
+| 8 | 5,524 km | 5,064 km | 99.5% |
 
-Five sites leave almost no spare capacity: the 7,772 t of January 2025 would fill 99% of all five
-together. Six or more sites, or larger ones, give room for peak months.
+Six sites hold 9,456 t, which leaves almost no room above an average month. The 11,139 t of August 2025
+needs eight.
 
 The earlier 51% saving compared seven new sites *with* pairing against six existing depots *without*
 pairing. Compare direct with direct, or delivery with delivery.
 
-### 2.4 The existing assignment of the city shops
+### 2.4 The shops of the three Kozhikode city offices
 
-On a map, the recorded codes of CRO North (CNK), CRO South (CSK) and TSO Kozhikode (TKD) are mixed shop
-by shop. The codes are not the cause. The *locations* of these 375 shops look generated:
+**Which office a shop belongs to is confirmed.** ePOS lists every shop under a supply office [A]. All 964
+shops are listed under the office used here:
 
-| Check | 375 city shops | 589 other shops |
-|---|---:|---:|
-| Closest two shops | 0.50 km apart | same point |
-| Shops with a neighbour closer than 0.49 km | 0% | 37% |
-| Decimals in the coordinates | up to 15 | mostly 6 or 7 |
-| Of the five nearest shops, share with the same depot | 34% | 95% |
+| Office | ePOS code | Shop numbers | Shops in the list | Open shops |
+|---|---:|---|---:|---:|
+| CRO North (CNK) | 57 | 2157… | 77 | 72 |
+| CRO South (CSK) | 58 | 2158… | 89 | 85 |
+| TSO Kozhikode (TKD) | 59 | 2159… | 209 | 200 |
+| Koyilandy (KYD) | 60 | 2160… | 253 | 250 |
+| Vadakara (VDK) | 61 | 2161… | 214 | 213 |
+| Thamarassery (TSY) | 78 | 2178… | 122 | 122 |
 
-In a city, ration shops stand closer together than elsewhere, not evenly 0.5 km or more apart. Ten of
-the 11 shops recorded in water are among these 375. The thesis was also computed from other locations
-for these shops: its table 5.1 agrees with the supplied files to within 0.1% for Koyilandy, Vadakara and
-Thamarassery, but differs by 18% to 27% for the three city depots.
+Each shop's existing depot is the depot of its office. The thesis tables 5.1 and 5.2 give 209 shops to CRO
+North and 77 to TSO Kozhikode. The two names are exchanged there.
 
-No file holds the true locations, so the recorded assignment cannot be drawn correctly.
+**Where the shops of these three offices stand is assumed.** No public source was found that gives their
+locations, ePOS included, and the supplied points do not look surveyed: no two are closer than 0.50 km, although 37% of
+the other shops have a nearer neighbour, and the points have no link with the office. That is why the
+three depots looked mixed shop by shop on the map.
 
-**Resolution.** The existing assignment of these 375 shops is **modelled**, and is labelled "Existing
-(modelled)" in the app and the exports. The rule is in `src/pds_resilience/baseline.py`:
+**Resolution.** The supplied points are kept, but they are dealt out again so that each office covers one
+unbroken area (`src/pds_resilience/placement.py`):
 
-> Keep the number of shops each city depot serves, and give each depot its shops so that the total
-> distance is as short as possible.
+1. Each office receives as many points as it has shops, at the lowest total straight-line distance to
+   its depot.
+2. Within its area, each shop goes to the point that keeps the total movement lowest.
 
-- The rule was not tuned to the savings. It favours the existing network: it is the shortest assignment
-  with those counts, so the savings reported against it are cautious.
-- Distance is measured by straight line here, because that gives each depot one unbroken area. By road
-  the result is 13,585 km, 11 km (0.1%) above the shortest possible with the same counts. The saving is
-  13% either way.
-- The counts are those of thesis table 5.1: CNK 209, CSK 89, TKD 77. The source codes have CNK and TKD
-  the other way round. Under the source codes TKD would run at 159% of its capacity every month and CNK
-  at 17%. Under the thesis counts all six depots fit. The choice changes the existing total by
-  less than 0.1%.
-- The other 589 shops keep their recorded depot.
-- The codes as supplied stay available as "Recorded codes".
+The rule was not tuned to the savings. It favours the existing network, because no other way of dealing
+out the points brings the shops nearer to their existing depots. The shops of Koyilandy, Vadakara and
+Thamarassery are not touched. The workbooks in `data/raw` are unchanged.
 
-**Still open.** Two things are needed from the Civil Supplies office: surveyed coordinates for the 375
-city shops, and the list of shops each depot serves. Until then every distance for these shops,
-in every plan, is provisional.
+**Consequence.** With the ePOS demand, TSO Kozhikode runs at 255% of the capacity given for the Vellayil
+godown, CRO South at 145%, Koyilandy at 115% and Vadakara at 105%, while CRO North uses 24% of West Hill.
+Confirm the capacities with Supplyco: West Hill may also serve TSO shops.
+
+**Still open.** Every distance for the city shops, 357 of them open, is provisional until surveyed coordinates are
+available. Data and checks, Shop locations, has a list to fill in. Enter the coordinates in
+`data/raw/shop_static_demand.xlsx`, remove the office from `ASSUMED_LOCATION_OFFICES` in `config.py`, and
+rebuild as the README describes.
 
 ### 2.5 Rules that differed between scripts
 
@@ -162,78 +169,80 @@ Vadakara would show whether the agreement holds in the hills.
 
 ### 3.2 Shops with doubtful locations
 
-- **11 shops are recorded inside a river, lake or backwater:** 11KYD225, 2157004, 2157113, 2158141,
-  2159098, 2159115, 2159245, 2159254, 2159261, 2159330 and 2159351.
-- **28 more are on land but over 200 m from a mapped road.** The furthest is 2158153, at 772 m.
+Besides the 375 assumed locations, four supplied locations need checking:
 
-Each is measured from the nearest road that connects to the network, plus the straight gap. The source
-coordinates were not changed. The app lists all 39 with map links under Data and checks, Shop
-locations. Correct them in `data/raw/shop_static_demand.xlsx`, then rebuild as the README describes.
+- 11KYD225 is recorded inside a body of water.
+- Three shops on land are over 200 m from a mapped road.
+
+Each is measured from the nearest road that connects to the network, plus the straight gap. The app
+lists them with map links under Data and checks, Shop locations. Correct them in
+`data/raw/shop_static_demand.xlsx`, then rebuild as the README describes.
 
 ### 3.3 Effect on the plan
 
-Measuring by road changes the depot of 74 of the 964 shops in the penalty heuristic plan. On average a
+Measuring by road changes the depot of 77 of the 942 open shops in the penalty heuristic plan. On average a
 shop is 1.30 times as far from its nearest depot by road as by straight line.
 
 ## 4. Current results
 
-Mean monthly demand, default settings, **by road**:
+Mean monthly demand from ePOS, 942 open shops, default settings, **by road**:
 
 | Plan | Direct | Delivery | Fullest depot | Shops that change depot |
 |---|---:|---:|---:|---:|
-| Existing (modelled) | 13,585 km | 10,082 km | 95% | – |
-| Recorded codes, as supplied | 14,322 km | 10,902 km | 159% | – |
-| Nearest depot | 11,342 km | 8,495 km | 137% | 289 |
-| Penalty heuristic | 11,777 km | 8,779 km | 100% | 243 |
-| Exact optimum | 11,659 km | 8,851 km | 100% | 267 |
+| Existing assignment | 13,256 km | 12,084 km | 255% | – |
+| Nearest depot | 11,120 km | 10,167 km | 193% | 283 |
+| Penalty heuristic | 12,578 km | 11,565 km | 100% | 276 |
+| Exact optimum | 12,416 km | 11,415 km | 100% | 278 |
 
-The penalty heuristic is 13% shorter than the modelled existing assignment, within every capacity, and
-1.0% longer than the exact optimum. It gains distance by filling Vadakara and Thamarassery, which leaves
-them no spare capacity in an average month. Quote the 13% together with the word "modelled". Against
-the recorded codes the figure would be 18%, but that total rests on locations that look generated.
+The penalty heuristic is 5% shorter than the existing assignment and removes every overload. It is 1.3%
+longer than the exact optimum. The larger gain is in capacity: the existing assignment puts 255% of its
+stated capacity on TSO Kozhikode. The saving in distance is small because demand fills 95% of all capacity, so
+many shops cannot use their nearest depot. When quoting these figures, say that the locations of the city
+shops are assumed.
 
 The same plans **by straight line**, for comparison with the thesis:
 
 | Plan | Direct | Delivery | Fullest depot | Shops that change depot |
 |---|---:|---:|---:|---:|
-| Existing (modelled) | 10,672 km | 7,605 km | 95% | – |
-| Recorded codes, as supplied | 11,346 km | 8,202 km | 159% | – |
-| Nearest depot | 8,709 km | 6,316 km | 135% | 290 |
-| Penalty heuristic | 9,053 km | 6,565 km | 100% | 263 |
-| Exact optimum | 8,953 km | 6,552 km | 100% | 278 |
+| Existing assignment | 10,409 km | 9,359 km | 255% | – |
+| Nearest depot | 8,542 km | 7,648 km | 189% | 280 |
+| Penalty heuristic | 9,890 km | 8,934 km | 100% | 275 |
+| Exact optimum | 9,757 km | 8,858 km | 100% | 275 |
 
-CRO South (CSK) closed, measured against the penalty heuristic plan:
+**CRO South (CSK) closed.** The other five depots hold 9,190 t. In an average month (9,260 t) no plan fits, and
+penalty re-clustering leaves TSO at 108%. A closure fits in 9 of the 12 months, all but September 2024,
+February 2025 and August 2025. October 2024, against the penalty heuristic plan:
 
 | Response | Road | Change | Shops moved | Fullest depot | Straight line | Change |
 |---|---:|---:|---:|---:|---:|---:|
-| Transfer to TSO | 12,178 km | +401 km | 70 | 114% | 9,463 km | +409 km |
-| Penalty re-clustering | 12,275 km | +498 km | 70 | 100% | 9,547 km | +494 km |
-| Full re-optimisation | 12,061 km | +284 km | 127 | 100% | 9,359 km | +306 km |
+| Transfer to TSO | 12,956 km | +378 km | 57 | 148% | 10,255 km | +365 km |
+| Penalty re-clustering | 13,024 km | +446 km | 57 | 100% | 10,243 km | +352 km |
+| Full re-optimisation | 12,292 km | -286 km | 180 | 100% | 9,621 km | -269 km |
 
-The thesis reports that transfer is the longer option. With the corrected data it is slightly shorter
-than re-clustering, but it overloads TSO, so it is not a workable plan.
+Re-optimisation is shorter than the plan with six depots because October is a light month, and it may move
+every shop. The closure of any other depot does not fit in an average month.
 
 New depot sites of 1,576 t:
 
 | Sites | Road, direct | Road, delivery | Fullest site | Straight line, direct |
 |---:|---:|---:|---:|---:|
-| 5 | 9,659 km | 7,402 km | 99.7% | 7,387 km |
-| 6 | 8,648 km | 6,689 km | 100% | 6,688 km |
-| 7 | 7,974 km | 6,168 km | 77% | 6,158 km |
+| 6 | 8,706 km | 8,084 km | 100% | 6,623 km |
+| 7 | 7,921 km | 7,361 km | 100% | 6,044 km |
+| 8 | 7,280 km | 6,766 km | 99.8% | 5,524 km |
 
-Over the 12 months, re-clustering keeps every depot within capacity. By road, 97.7% of shops keep their
-depot on average (97.4% by straight line; the thesis reports 97.66%). The hardest month is January
-2025: 7,772 t of demand and 69 shops moved.
+**Over the 12 months**, the plan fits in 10. It does not fit in September 2024 and August 2025, when demand is
+above the capacity of all depots together. In the other months at most 2 shops have to move by road, and 4 by
+straight line.
 
 ## 5. Thesis figures that the supplied files do not reproduce
 
 | Quantity | Thesis | Supplied files |
 |---|---:|---:|
-| Existing assignment, recorded codes | 11,506.97 km | 11,345.60 km |
+| Existing assignment, at the supplied locations | 11,506.97 km | 11,345.60 km |
 | Nearest depot | 9,026.99 km | 8,709.42 km |
 | Capacity-constrained | 10,639.11 km | 10,033.04 km as reported, 6,883 km counted once |
 | Seven new depots | 5,614 km | 6,156 km in the Phase 4 file |
-| Shops moved in January 2025 | 8 | 76 in the Phase 4 file, 84 now |
+| Shops moved in January 2025 | 8 | 76 in the Phase 4 file |
 
 The slides contain a third set (10,425, 8,714, 7,934, 6,439 and 5,198 km). These figures probably come
 from an earlier version of the data. Before publishing, either update the thesis and slides to the
@@ -248,7 +257,7 @@ Run `pytest`. The tests cover:
   compared with the exact optimum;
 - small networks whose best answer is known in advance;
 - the Phase 4 reproduction in section 1;
-- the demand realignment and the modelled existing assignment, on the real data and on small cases;
+- reading the ePOS report, and the placing of the city shops, on the real data and on small cases;
 - road distances: the measured sample, the doubtful locations, and routing on a small invented map with
   a one-way road, a footpath, an isolated road and a pond;
 - closures, monthly plans, siting, request parsing, stock ledger, and PDF and Excel exports;

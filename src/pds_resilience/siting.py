@@ -25,6 +25,9 @@ from .geo import FloatArray, distance_matrix, from_plane, to_plane
 from .network import IntArray, Metric, Network
 from .pairing import Pairing, pair_shops
 
+_MIN_IMPROVEMENT = 1e-3
+"""Smaller steps are within the tolerance of the exact solver."""
+
 
 @dataclass(frozen=True)
 class ClusterCountAnalysis:
@@ -244,7 +247,7 @@ def _constrained_kmeans(
             sums = np.bincount(labels, weights=weights * plane[:, axis], minlength=k)
             moved[used, axis] = sums[used] / total[used]
         inertia = float((weights * ((plane - moved[labels]) ** 2).sum(axis=1)).sum())
-        if inertia >= best * (1 - 1e-4):
+        if inertia >= best * (1 - _MIN_IMPROVEMENT):
             return centres, iteration, True
         best, centres = inertia, moved
     return centres, max_iterations, False
@@ -269,7 +272,7 @@ def _capacitated_medians(
             ]
         )
         total = float(cost[moved[labels], np.arange(len(labels))].sum())
-        if total >= best * (1 - 1e-4):
+        if total >= best * (1 - _MIN_IMPROVEMENT):
             return chosen, iteration, True
         best, chosen = total, moved
     return chosen, max_iterations, False

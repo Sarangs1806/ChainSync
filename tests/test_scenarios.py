@@ -1,5 +1,6 @@
 import sqlite3
 from contextlib import closing
+from dataclasses import replace
 from io import BytesIO
 from itertools import combinations
 
@@ -30,24 +31,38 @@ from pds_resilience.validation import (
 
 
 @pytest.mark.parametrize("code", ["CNK", "CSK", "TKD", "KYD", "VDK", "TSY"])
-def test_reclustering_empties_the_closed_depot_and_moves_only_its_shops(network, baseline, code):
+def test_reclustering_empties_the_closed_depot_and_reports_any_overload(network, baseline, code):
     result = run_scenario(network, baseline, "mean", (code,))
     closed = network.depot_codes.index(code)
     assert (result.plan.assignment != closed).all()
-    assert result.plan.feasible
-    moved = result.plan.moved_from(baseline)
-    assert (baseline.assignment[moved] == closed).all()
-    assert result.moved == result.displaced
+    assert result.moved >= result.displaced > 0
+    assert result.plan.loads.sum() == pytest.approx(network.mean_demand.sum())
+    room = np.delete(network.capacity, closed).sum()
+    if network.mean_demand.sum() > room:
+        assert result.plan.overloaded
+
+
+def test_reclustering_moves_only_the_shops_of_the_closed_depot_when_there_is_room(network):
+    quiet = replace(
+        network, monthly_demand={p: kg * 0.7 for p, kg in network.monthly_demand.items()}
+    )
+    baseline = make_plan(quiet, Method.HEURISTIC)
+    for code in quiet.depot_codes:
+        result = run_scenario(quiet, baseline, "mean", (code,))
+        moved = result.plan.moved_from(baseline)
+        assert result.plan.feasible
+        assert (baseline.assignment[moved] == quiet.depot_codes.index(code)).all()
+        assert result.moved == result.displaced
 
 
 def test_transfer_can_overload_and_reoptimising_cannot(network, baseline):
-    transfer = run_scenario(
-        network, baseline, "mean", ("CSK",), Response.TRANSFER, transfer_to="TKD"
-    )
-    best = run_scenario(network, baseline, "mean", ("CSK",), Response.REOPTIMISE)
-    cluster = run_scenario(network, baseline, "mean", ("CSK",))
+    month, closed = "2024-10", ("CSK",)  # In an average month no plan fits without CSK.
+    transfer = run_scenario(network, baseline, month, closed, Response.TRANSFER, transfer_to="TKD")
+    best = run_scenario(network, baseline, month, closed, Response.REOPTIMISE)
+    cluster = run_scenario(network, baseline, month, closed)
     assert transfer.plan.overloaded == ("TKD",)
     assert best.plan.feasible
+    assert cluster.plan.feasible
     assert best.plan.direct_km <= cluster.plan.direct_km
 
 
@@ -68,8 +83,10 @@ def test_transfer_needs_an_open_receiver(network, baseline):
 def test_monthly_analysis(network, baseline):
     table, results = monthly_analysis(network, baseline)
     assert len(table) == 12
-    assert table["feasible"].all()
-    assert np.allclose(table["stability"], 1 - table["moved_shops"] / 964)
+    fits = table["demand_t"] * 1000 <= network.capacity.sum()
+    assert (table["feasible"] == fits).all()
+    assert table.loc[~fits, "period"].tolist() == ["2024-09", "2025-08"]
+    assert np.allclose(table["stability"], 1 - table["moved_shops"] / network.n_shops)
     pairs = len(baseline.pairing.pairs)
     assert (table["pairs"] == pairs + table["pairs_created"] - table["pairs_broken"]).all()
     quiet = table[table["baseline_peak_utilisation"] <= 1]
@@ -77,14 +94,12 @@ def test_monthly_analysis(network, baseline):
     assert set(results) == set(network.periods)
 
 
-def test_phase4_files_are_reproduced(network):
-    assert reproduction_table(network)["matches"].all()
-    six = phase4_pair_first(network, network.source_mean_demand)
+def test_phase4_files_are_reproduced(supplied):
+    assert reproduction_table(supplied)["matches"].all()
+    network = supplied.network
+    six = phase4_pair_first(network, supplied.mean_demand)
     for period, moves in PHASE4_MONTHLY_MOVES.items():
-        assert (
-            phase4_monthly_moves(network, six.assignment, network.source_monthly_demand[period])
-            == moves
-        )
+        assert phase4_monthly_moves(network, six.assignment, network.demand(period)) == moves
 
 
 def test_elbow_rule_on_a_known_curve():
@@ -93,13 +108,13 @@ def test_elbow_rule_on_a_known_curve():
 
 def test_cluster_count_never_recommends_too_little_capacity(network, config):
     analysis = analyse_cluster_count(network, network.mean_demand, config)
-    assert analysis.minimum_for_capacity == 5
-    assert analysis.recommended >= 5
+    assert analysis.minimum_for_capacity == 6
+    assert analysis.recommended >= 6
     assert analysis.table["total_km"].is_monotonic_decreasing
 
 
 @pytest.mark.parametrize("metric", list(Metric))
-@pytest.mark.parametrize("k", [5, 7])
+@pytest.mark.parametrize("k", [6, 8])
 def test_sites_fit_and_beat_the_present_network(network, config, metric, k):
     measured = network.measured_by(metric)
     plan = propose_sites(measured, network.mean_demand, k, config)
@@ -107,12 +122,12 @@ def test_sites_fit_and_beat_the_present_network(network, config, metric, k):
     assert (plan.loads <= config.new_site_capacity_kg * (1 + 1e-6)).all()
     assert plan.direct_km < make_plan(measured, Method.EXACT).direct_km
     table = site_table(plan, measured)
-    assert table["shops"].sum() == 964
+    assert table["shops"].sum() == network.n_shops
     assert table["latitude"].is_monotonic_decreasing
 
 
 def test_sites_by_road_stand_on_a_road(network, config):
-    plan = propose_sites(network, network.mean_demand, 5, config)
+    plan = propose_sites(network, network.mean_demand, 6, config)
     on_road = {tuple(point) for point in network.road.points.tolist()}
     assert all(tuple(site) in on_road for site in plan.sites.tolist())
 
@@ -128,7 +143,7 @@ def test_substitution_finds_the_best_sites_of_a_small_case():
 
 def test_too_few_sites_are_refused(network, config):
     with pytest.raises(InfeasiblePlanError):
-        propose_sites(network, network.mean_demand, 4, config)
+        propose_sites(network, network.mean_demand, 5, config)
 
 
 @pytest.mark.parametrize(
@@ -162,11 +177,9 @@ def test_reports_open_and_agree_with_the_plan(network, baseline):
     assert shops["Demand kg"].sum() == pytest.approx(network.mean_demand.sum())
 
 
-def test_exports_say_that_the_existing_assignment_is_modelled(network, baseline):
-    existing = make_plan(network, Method.EXISTING)
-    for workbook in (plan_workbook(existing), plan_workbook(baseline, existing)):
-        summary = pd.read_excel(BytesIO(workbook), sheet_name="Summary")
-        assert "modelled" in summary.set_index("Item").loc["Existing assignment", "Value"]
+def test_exports_say_which_locations_are_assumed(baseline):
+    summary = pd.read_excel(BytesIO(plan_workbook(baseline)), sheet_name="Summary")
+    assert "are assumed" in summary.set_index("Item").loc["Shop locations", "Value"]
 
 
 def test_state_store(tmp_path, network, baseline):

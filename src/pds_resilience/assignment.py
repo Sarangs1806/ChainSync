@@ -17,6 +17,7 @@ from .geo import FloatArray
 from .network import BoolArray, IntArray
 
 _TOLERANCE = 1e-9
+_MIN_GAIN_KM = 1e-6
 
 
 def penalised_cost(distance: FloatArray, utilisation: FloatArray, alpha: float) -> FloatArray:
@@ -127,21 +128,86 @@ def improve(
     capacity: FloatArray,
     allowed: BoolArray,
 ) -> IntArray:
-    """Local search: move one shop while that shortens the total distance and still fits."""
+    """Local search: move one shop, or exchange two, while that shortens the total and still fits.
+
+    Exchanges matter when depots are nearly full, because then hardly any single move fits.
+    """
     result = assignment.copy()
+    while True:
+        moved = _move_shops(result, distances, demand, capacity, allowed)
+        exchanged = _exchange_shops(result, distances, demand, capacity, allowed)
+        if not moved and not exchanged:
+            return result
+
+
+def _move_shops(
+    result: IntArray,
+    distances: FloatArray,
+    demand: FloatArray,
+    capacity: FloatArray,
+    allowed: BoolArray,
+) -> bool:
+    """Make single moves in place, best first, until none helps. Return whether any was made."""
     loads = depot_loads(result, demand, len(capacity))
     rows = np.arange(len(result))
+    changed = False
     while True:
         gain = distances[rows, result][:, None] - distances
         possible = allowed & (loads[None, :] + demand[:, None] <= capacity[None, :] + _TOLERANCE)
         possible[rows, result] = False
         gain = np.where(possible, gain, -np.inf)
         shop, depot = divmod(int(gain.argmax()), len(capacity))
-        if gain[shop, depot] <= 1e-6:
-            return result
+        if gain[shop, depot] <= _MIN_GAIN_KM:
+            return changed
         loads[result[shop]] -= demand[shop]
         loads[depot] += demand[shop]
         result[shop] = depot
+        changed = True
+
+
+def _exchange_shops(
+    result: IntArray,
+    distances: FloatArray,
+    demand: FloatArray,
+    capacity: FloatArray,
+    allowed: BoolArray,
+) -> bool:
+    """Exchange pairs of shops in place, best first. Return whether any exchange was made.
+
+    One pass ranks all exchanges once and makes each one that still helps when its turn comes.
+    """
+    loads = depot_loads(result, demand, len(capacity))
+    rows = np.arange(len(result))
+    current = distances[rows, result]
+    # Entry [i, j] is the distance shop i saves by going to the depot of shop j.
+    saving = np.where(allowed[:, result], current[:, None] - distances[:, result], -np.inf)
+    room = (capacity - loads)[result]
+    change = demand[:, None] - demand[None, :]
+    helps = np.triu(
+        (saving + saving.T > _MIN_GAIN_KM)
+        & (change <= room[None, :] + _TOLERANCE)
+        & (-change <= room[:, None] + _TOLERANCE)
+    )
+    first, second = np.nonzero(helps)
+    order = np.argsort(-(saving[first, second] + saving[second, first]), kind="stable")
+    used = np.zeros(len(result), dtype=bool)
+    changed = False
+    for i, j in zip(first[order].tolist(), second[order].tolist(), strict=True):
+        if used[i] or used[j]:
+            continue
+        a, b = result[i], result[j]
+        extra = demand[i] - demand[j]
+        if (
+            loads[b] + extra > capacity[b] + _TOLERANCE
+            or loads[a] - extra > capacity[a] + _TOLERANCE
+        ):
+            continue
+        loads[a] -= extra
+        loads[b] += extra
+        result[i], result[j] = b, a
+        used[i] = used[j] = True
+        changed = True
+    return changed
 
 
 def minimise_penalised_total(

@@ -9,7 +9,7 @@ from functools import cached_property
 import numpy as np
 from numpy.typing import NDArray
 
-from .config import MODELLED_SHOP_COUNTS
+from .config import ASSUMED_LOCATION_OFFICES
 from .geo import FloatArray, distance_matrix
 
 IntArray = NDArray[np.int64]
@@ -64,25 +64,35 @@ class Network:
     epos_ids: tuple[str, ...]
     shop_coordinates: FloatArray
     existing: IntArray
-    """Existing depot of each shop, modelled where the source locations are not reliable."""
-
-    recorded: IntArray
-    """Existing depot of each shop as coded in the source."""
+    """Depot of the office each shop belongs to."""
 
     monthly_demand: dict[str, FloatArray]
-    source_monthly_demand: dict[str, FloatArray]
-    """Monthly records as supplied, out of step with the shops. For validation only."""
-
-    source_mean_demand: FloatArray
-    demand_filed_under: tuple[str | None, ...]
-    """Shop code beside each shop's records in the source, or ``None`` if it has no record."""
-
     road: RoadData
     metric: Metric = Metric.ROAD
 
     def measured_by(self, metric: Metric) -> Network:
         """The same network with another kind of distance."""
         return self if metric is self.metric else replace(self, metric=metric)
+
+    def subset(self, keep: BoolArray) -> Network:
+        """The network with only the shops marked in ``keep``."""
+        rows = np.flatnonzero(keep)
+        return replace(
+            self,
+            shop_ids=tuple(self.shop_ids[i] for i in rows),
+            epos_ids=tuple(self.epos_ids[i] for i in rows),
+            shop_coordinates=self.shop_coordinates[rows],
+            existing=self.existing[rows],
+            monthly_demand={period: kg[rows] for period, kg in self.monthly_demand.items()},
+            road=RoadData(
+                from_depot=self.road.from_depot[rows],
+                between_shops=self.road.between_shops[np.ix_(rows, rows)],
+                points=self.road.points[rows],
+                gap_km=self.road.gap_km[rows],
+                water=tuple(self.road.water[i] for i in rows),
+                release=self.road.release,
+            ),
+        )
 
     @cached_property
     def distances(self) -> FloatArray:
@@ -128,10 +138,10 @@ class Network:
         return np.mean(list(self.monthly_demand.values()), axis=0)
 
     @cached_property
-    def modelled(self) -> BoolArray:
-        """Shops whose existing depot is modelled: those recorded at a city depot."""
-        codes = [self.depot_codes.index(code) for code in MODELLED_SHOP_COUNTS]
-        return np.isin(self.recorded, codes)
+    def assumed_location(self) -> BoolArray:
+        """Shops whose location is assumed: those of the three Kozhikode city offices."""
+        codes = [self.depot_codes.index(code) for code in ASSUMED_LOCATION_OFFICES]
+        return np.isin(self.existing, codes)
 
     def demand(self, period: str) -> FloatArray:
         """Demand for ``YYYY-MM``, or the monthly mean for ``"mean"``."""
@@ -151,3 +161,17 @@ class Network:
         if not mask.any():
             raise ValueError("At least one depot must stay open.")
         return mask
+
+
+@dataclass(frozen=True)
+class SuppliedData:
+    """The data of the earlier scripts: every listed shop at its supplied location."""
+
+    network: Network
+    """With the monthly demand of the earlier workbook."""
+
+    mean_demand: FloatArray
+    """The separate mean demand column of the earlier workbook."""
+
+    epos: Network
+    """The same shops and locations with the ePOS demand."""

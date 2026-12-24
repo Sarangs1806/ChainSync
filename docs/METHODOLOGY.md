@@ -7,7 +7,7 @@ May 2026. `docs/VALIDATION.md` explains where the figures here differ from the t
 
 ## 1. The problem
 
-The data covers 964 ration shops and 6 depots in Kozhikode district. Every shop must be supplied by
+The data covers the 942 open ration shops of the project's shop list and 6 depots in Kozhikode district. Every shop must be supplied by
 exactly one depot, no depot may handle more than its capacity, and the total distance should be as
 short as possible. This is the *generalised assignment problem* [1].
 
@@ -67,19 +67,16 @@ strict limit: a depot may never exceed it, however low the penalised cost.
 
 ## 4. Assignment methods
 
-**Existing (modelled).** The present network. The 589 shops of Koyilandy, Vadakara and Thamarassery keep
-their recorded depot. The locations of the 375 shops of the three Kozhikode city depots look generated,
-so their recorded codes form no service area. For them the existing assignment is modelled: with $n_j$
-the number of shops city depot $j$ serves (thesis table 5.1),
+**Existing assignment.** Every shop at the depot of the supply office that ePOS gives for it [15]. No
+source gives the locations of the shops of CRO North, CRO South and TSO Kozhikode, so these are
+assumed: the supplied points are dealt out so that each office covers one unbroken area. With $n_j$ the
+number of shops of office $j$,
 
 $$\min \sum_{i,j} d_{ij}x_{ij} \quad\text{subject to}\quad \sum_j x_{ij} = 1,\quad \sum_i x_{ij} = n_j,\quad x_{ij}\in\{0,1\}$$
 
-This is the transportation problem, solved exactly [13], with $d$ measured by straight line so
-that each depot gets one unbroken area. It is the shortest assignment with those counts, and by road it
-is within 0.1% of the shortest, so a saving measured against it is a cautious one. `docs/VALIDATION.md`,
-section 2.4, gives the evidence.
-
-**Recorded codes.** The depot codes exactly as supplied, for reference.
+where $i$ is a point and $d$ is the straight-line distance. This is the transportation problem, solved
+exactly [13]. It puts the shops as near to their existing depots as the points allow, so a saving measured
+against it is a cautious one. `docs/VALIDATION.md`, section 2.4, gives the evidence.
 
 **Nearest depot.** Each shop goes to its closest depot. Capacity is ignored, so this is the shortest
 total distance any plan could have.
@@ -90,14 +87,16 @@ total distance any plan could have.
 2. While a depot is over its limit, take the shop in an overloaded depot whose move costs least,
    $\min_{i,j}\,(P_{ij} - d_{i,\text{current}})$, and move it to a depot that has room for it. Update
    the utilisations after every move.
-3. Move single shops to a closer depot while that shortens the total distance and still fits.
+3. Move single shops to a closer depot, or exchange two shops between their depots, while that
+   shortens the total distance and still fits. Exchanges matter here because the depots are nearly full,
+   so few single moves fit. Both are standard local search moves for this problem [14].
 
 **Exact optimum.** The same problem as an integer linear programme:
 
 $$\min \sum_{i,j} d_{ij}x_{ij} \quad\text{subject to}\quad \sum_j x_{ij} = 1,\quad \sum_i q_i x_{ij} \le C_j,\quad x_{ij}\in\{0,1\}$$
 
 It is solved with HiGHS [2] to within 0.1% of the proven optimum. Its purpose is to show how good the
-heuristic is: on mean demand the heuristic is 1.0% longer than the
+heuristic is: on mean demand the heuristic is 1.3% longer than the
 optimum.
 
 ## 5. Trade-off between distance and balance
@@ -153,7 +152,7 @@ default. An option weights them by demand instead.
 - the elbow of the distance curve by the Kneedle rule [8], tested for 1 to 10 sites;
 - the fewest sites that can hold the demand: total demand divided by site capacity, rounded up.
 
-For this network the elbow is 3 and capacity needs 5, so 5 is recommended, by road and by straight
+For this network the elbow is 3 and capacity needs 6, so 6 is recommended, by road and by straight
 line. The silhouette score [9] is calculated as supporting evidence.
 
 A proposed site is a search area, not a plot of land.
@@ -199,13 +198,15 @@ setting for the capacity of a new site. The defaults are in `src/pds_resilience/
 - Road distance is the shortest drive on the mapped roads. It ignores travel time, traffic, turn
   restrictions, and road width or weight limits that are not on the map. For 30 Koyilandy shops with a
   measured road distance, the total is 2% shorter than measured, and single shops differ by up to 16%.
-- The locations of the 375 city shops look generated, so every distance for them is provisional.
+- The locations of the city shops are assumed, so every distance for them is provisional.
 - A shop with wrong coordinates has a wrong distance. If it is recorded in a river, the nearest road may
   be on the wrong bank.
 - Distance is measured per run, not per tonne. A shop that needs two vehicle loads counts once.
-- Capacity is treated as monthly throughput. Stock carried between months is not modelled.
-- Demand is recorded demand from September 2024 to August 2025, not a forecast. The records were moved
-  back to their shops, and the monthly figures of 23 shops are estimates (`docs/VALIDATION.md`, 2.2).
+- Capacity is treated as monthly throughput. Stock carried between months is not modelled. The supplied
+  capacities are below the demand of two months, so they need to be confirmed.
+- Demand is the rice and wheat that each shop issued from September 2024 to August 2025 according to
+  ePOS [15], not a forecast. Atta, sugar and kerosene are not counted. 22 listed shops issued nothing and
+  are left out, and so are the ePOS shops without a known location (`docs/VALIDATION.md`, 2.2).
 - Road closures, vehicle numbers, driver hours, costs and contracts are outside the model.
 
 Use the results to compare options. Confirm them on the ground before changing a supply order.
@@ -240,3 +241,7 @@ Use the results to compare options. Confirm them on the ground before changing a
     a weighted graph. *Operations Research*, 16(5), 955–961.
 13. Crouse, D. F. (2016). On implementing 2D rectangular assignment algorithms. *IEEE Transactions on
     Aerospace and Electronic Systems*, 52(4), 1679–1696.
+14. Osman, I. H. (1995). Heuristics for the generalised assignment problem: simulated annealing and tabu
+    search approaches. *OR Spektrum*, 17, 211–225.
+15. Food, Civil Supplies and Consumer Affairs Department, Government of Kerala. *AePDS Kerala*, offtake
+    report. <https://epos.kerala.gov.in/Offtake_Report.jsp>, read on 24 December 2026.

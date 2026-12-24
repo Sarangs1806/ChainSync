@@ -1,5 +1,44 @@
 # Changelog
 
+## 1.4.0 (2026-12-24)
+
+### Changed
+
+- Demand is the rice and wheat issued by each shop according to the public ePOS portal, for the same 12
+  months. The earlier workbooks do not match the portal and are used only to reproduce the thesis results.
+- The office of every shop is confirmed by ePOS.
+- 22 listed shops that issued nothing in 12 months are left out. Plans cover 942 shops.
+- The penalty heuristic can also exchange two shops between depots, which it needs now that the depots are
+  nearly full.
+- All results are recalculated. The saving is 5% by road, and the plan removes an overload of 255%.
+
+### Added
+
+- `scripts/fetch_epos_demand.py`, which downloads the quantities from the portal.
+- Data findings on the demand source, closed shops and shops missing from the list.
+
+### Removed
+
+- The rearrangement of the demand records introduced in 1.2.0. ePOS does not support it.
+
+## 1.3.0 (2026-12-24)
+
+### Changed
+
+- The existing depot of the 375 city shops comes from their shop number, which shows the supply office.
+  The counts are CRO North 77, CRO South 89 and TSO Kozhikode 209.
+- The assumed locations of these shops are dealt out so that each office covers one unbroken area. The
+  app, the Excel plans and the PDF reports state that the locations are assumed.
+- All results are recalculated. The saving is 13% by road.
+
+### Added
+
+- A list of the 375 city shops to fill in with surveyed coordinates.
+
+### Removed
+
+- The "Recorded codes" and "Existing (modelled)" views. One existing assignment replaces both.
+
 ## 1.2.0 (2026-12-23)
 
 ### Fixed
