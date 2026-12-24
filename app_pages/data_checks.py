@@ -122,14 +122,14 @@ with places_tab:
 
 
 @st.cache_data(show_spinner="Repeating the earlier calculations...")
-def tables():
+def tables(release: str):
     # The thesis measured straight lines, so its results can only be compared on that basis.
     supplied = load_supplied_data()
     return reproduction_table(supplied), correction_table(common.network(Metric.STRAIGHT), supplied)
 
 
 with results_tab:
-    reproduced, corrected = tables()
+    reproduced, corrected = tables(common.version())
     st.subheader("Reproduced exactly")
     st.markdown(
         "The original Phase 4 rules were run again on the supplied data, faults included. This tab "

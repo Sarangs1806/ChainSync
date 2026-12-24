@@ -8,7 +8,8 @@ from typing import Any
 import pandas as pd
 import streamlit as st
 
-from ..config import DATABASE_PATH, PlannerConfig
+from .. import SOURCE_STAMP
+from ..config import DATABASE_PATH, ROAD_MATRIX_PATH, PlannerConfig
 from ..database import build_database, load_network
 from ..exact import InfeasiblePlanError
 from ..network import MEAN_PERIOD, Metric, Network
@@ -18,12 +19,28 @@ from ..siting import ClusterCountAnalysis, SitePlan, analyse_cluster_count, prop
 from ..state import StateStore
 from ..tradeoff import efficient_frontier, penalty_curve
 
+
+def version() -> str:
+    """Identify the running code and data, for use in every cache key.
+
+    Streamlit Community Cloud updates a running app in place and keeps its caches. Without this, a
+    new release would receive objects that the previous one had made.
+    """
+    data = [
+        str(path.stat().st_mtime_ns) if path.exists() else ""
+        for path in (DATABASE_PATH, ROAD_MATRIX_PATH)
+    ]
+    return "-".join([SOURCE_STAMP, *data])
+
+
 # A network is large and never changes, so caches tell two networks apart by their distance basis.
-_KEY: dict[str | type[Any], Callable[[Any], Any]] = {Network: lambda value: value.metric.name}
+_KEY: dict[str | type[Any], Callable[[Any], Any]] = {
+    Network: lambda value: (version(), value.metric.name)
+}
 
 
-@st.cache_resource(show_spinner="Loading the network...")
-def _network(metric: Metric) -> Network:
+@st.cache_resource(show_spinner="Loading the network...", max_entries=len(Metric))
+def _network(metric: Metric, release: str) -> Network:
     if not DATABASE_PATH.exists():
         build_database()
     return load_network(metric=metric)
@@ -31,12 +48,17 @@ def _network(metric: Metric) -> Network:
 
 def network(metric: Metric | None = None) -> Network:
     """The network with the distance basis chosen in the sidebar, or a given one."""
-    return _network(metric or st.session_state.get("metric", Metric.ROAD))
+    # The session may still hold a choice made before the package was loaded again.
+    return _network(Metric(metric or st.session_state.get("metric", Metric.ROAD)), version())
 
 
-@st.cache_resource
-def store() -> StateStore:
+@st.cache_resource(max_entries=1)
+def _store(release: str) -> StateStore:
     return StateStore()
+
+
+def store() -> StateStore:
+    return _store(version())
 
 
 # Plans are immutable, so they are shared between sessions instead of copied.

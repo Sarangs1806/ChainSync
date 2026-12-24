@@ -7,6 +7,15 @@ ROOT = Path(__file__).resolve().parent
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
+# Streamlit Community Cloud updates the files of a running app, but modules that are already loaded
+# can stay in memory. Forget them when the files have changed, so that pages and package agree.
+loaded = sys.modules.get("pds_resilience")
+if loaded is not None and (
+    not hasattr(loaded, "SOURCE_STAMP") or loaded.source_stamp() != loaded.SOURCE_STAMP
+):
+    for name in [name for name in sys.modules if name.split(".")[0] == "pds_resilience"]:
+        sys.modules.pop(name, None)
+
 import streamlit as st  # noqa: E402
 
 from pds_resilience.ui import common  # noqa: E402

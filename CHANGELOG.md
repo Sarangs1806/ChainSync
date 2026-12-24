@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.1 (2026-12-24)
+
+### Fixed
+
+- Updating a running app on Streamlit Community Cloud no longer needs a reboot. The app kept the network of
+  the previous version in memory, and the overview stopped with an `AttributeError`.
+
 ## 1.4.0 (2026-12-24)
 
 ### Changed

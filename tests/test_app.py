@@ -1,10 +1,12 @@
 """Every page must render without an exception, with default and stressed settings."""
 
+import sys
 from pathlib import Path
 
 import pytest
 from streamlit.testing.v1 import AppTest
 
+import pds_resilience
 from pds_resilience.network import Metric
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,3 +73,25 @@ def test_impossible_limits_are_explained_not_raised(app, page):
     app.number_input(key="extra").set_value(1.0).run()
     app.switch_page(f"app_pages/{page}").run()
     assert not app.exception
+
+
+def test_changed_source_files_are_loaded_again(app, monkeypatch):
+    kept = {name: module for name, module in sys.modules.items() if "pds_resilience" in name}
+    monkeypatch.setattr(pds_resilience, "SOURCE_STAMP", "earlier files")
+    try:
+        app.run()
+        assert not app.exception
+        assert sys.modules["pds_resilience"] is not pds_resilience
+        assert sys.modules["pds_resilience.ui.common"] is not kept["pds_resilience.ui.common"]
+    finally:
+        sys.modules.update(kept)
+
+
+def test_a_new_release_never_receives_the_old_network(app, monkeypatch):
+    """Streamlit Community Cloud keeps the caches when it updates a running app."""
+    from pds_resilience.ui import common
+
+    before = common.network(Metric.ROAD)
+    assert common.network(Metric.ROAD) is before
+    monkeypatch.setattr(common, "SOURCE_STAMP", "next release")
+    assert common.network(Metric.ROAD) is not before
