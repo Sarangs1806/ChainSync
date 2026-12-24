@@ -124,15 +124,14 @@ with results_tab:
             "peak_utilisation": st.column_config.NumberColumn(
                 "Busiest depot",
                 format="%.0f%%",
-                help="Measured with the demand recalculated from the monthly records.",
+                help="Measured with the corrected demand.",
             ),
         },
         "corrected",
     )
     st.markdown(
-        "The original script added each paired run twice, once per shop. It also used a mean "
-        "demand that does not match the monthly records. Measured with the recalculated mean, its "
-        "plan overloads two depots."
+        "The original script added each paired run twice, once per shop. Its mean demand was the "
+        "right one, but its monthly runs used records filed under the wrong shops."
     )
 
 with source_tab:

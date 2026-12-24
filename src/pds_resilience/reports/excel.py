@@ -7,8 +7,8 @@ from io import BytesIO
 import pandas as pd
 
 from .. import __version__
-from ..labels import capacity_sentence, distance_basis, period_label
-from ..planning import Plan
+from ..labels import capacity_sentence, distance_basis, existing_note, period_label
+from ..planning import Method, Plan
 from ..scenario import ScenarioResult
 
 _FORMATS = {
@@ -87,7 +87,10 @@ def _write(sheets: dict[str, pd.DataFrame]) -> bytes:
 
 
 def plan_workbook(plan: Plan, reference: Plan | None = None) -> bytes:
-    summary = pd.DataFrame(_measures(plan) + _settings(plan), columns=["item", "value"])
+    rows = _measures(plan) + _settings(plan)
+    if Method.EXISTING in (plan.label, reference.label if reference else None):
+        rows.append(("Existing assignment", existing_note(plan.network)))
+    summary = pd.DataFrame(rows, columns=["item", "value"])
     return _write(
         {
             "Summary": summary,

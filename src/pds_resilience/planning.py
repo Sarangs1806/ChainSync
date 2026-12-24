@@ -24,7 +24,8 @@ from .pairing import Pairing, pair_shops
 
 
 class Method(StrEnum):
-    EXISTING = "Existing assignment"
+    RECORDED = "Recorded codes"
+    EXISTING = "Existing (modelled)"
     NEAREST = "Nearest depot"
     HEURISTIC = "Penalty heuristic"
     EXACT = "Exact optimum"
@@ -133,6 +134,7 @@ class Plan:
                 "latitude": self.network.shop_coordinates[:, 0],
                 "longitude": self.network.shop_coordinates[:, 1],
                 "demand_kg": self.demand,
+                "recorded_depot": codes[self.network.recorded],
                 "depot_code": codes[self.assignment],
                 "distance_km": self.assigned_km,
                 "paired_with": [ids[j] if j >= 0 else None for j in partner],
@@ -188,10 +190,10 @@ def make_plan(
     capacity = network.capacity * config.capacity_limit
     gap = None
 
-    if method is Method.EXISTING:
+    if method in (Method.RECORDED, Method.EXISTING):
         if closed:
             raise ValueError("The existing assignment is only defined with every depot open.")
-        assignment = network.existing
+        assignment = network.recorded if method is Method.RECORDED else network.existing
     elif method is Method.NEAREST:
         assignment = nearest_depot(network.distances, open_mask)
     elif method is Method.HEURISTIC:

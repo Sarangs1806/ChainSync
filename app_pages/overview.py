@@ -1,6 +1,6 @@
 import streamlit as st
 
-from pds_resilience.labels import distance_basis
+from pds_resilience.labels import distance_basis, existing_note
 from pds_resilience.planning import Method
 from pds_resilience.ui import charts, common, maps
 
@@ -17,7 +17,8 @@ else:
     capacity = f"but leaves {', '.join(base.overloaded)} over the limit"
 st.markdown(
     f"The baseline plan serves {network.n_shops} shops from {network.n_depots} depots. It cuts "
-    f"direct distance by **{saving:.0%}** against the existing assignment {capacity}."
+    f"direct distance by **{saving:.0%}** against the modelled existing assignment "
+    f"{capacity}."
 )
 
 columns = st.columns(4)
@@ -53,22 +54,28 @@ columns[3].metric(
     delta_arrow="off",
     border=True,
 )
-st.caption(
-    f"{distance_basis(network)}. Changes are measured against the assignment recorded in the "
-    "source data."
-)
+st.caption(f"{distance_basis(network)}. {existing_note(network)}")
 
 left, right = st.columns([3, 2], gap="large")
 with left:
+    views = {
+        "Baseline plan": base,
+        "Existing (modelled)": existing,
+        "Recorded codes": common.plan(Method.RECORDED, config),
+    }
     view = st.segmented_control(
         "Show on map",
-        ["Baseline plan", "Existing assignment"],
+        list(views),
         default="Baseline plan",
         required=True,
         key="overview_view",
     )
-    chosen = base if view == "Baseline plan" else existing
-    maps.plan_map(chosen, key=f"overview_map_{view}", height=600)
+    maps.plan_map(views[view], key=f"overview_map_{view}", height=600)
+    if view == "Recorded codes":
+        st.caption(
+            "Depot codes as supplied. The three city depots are mixed shop by shop because the "
+            "locations of their shops look generated. See Data and checks."
+        )
 with right:
     st.subheader("Depot load")
     charts.show(charts.utilisation_bars([existing, base], config.capacity_limit), "overview_load")

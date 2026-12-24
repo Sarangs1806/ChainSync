@@ -9,6 +9,7 @@ from functools import cached_property
 import numpy as np
 from numpy.typing import NDArray
 
+from .config import MODELLED_SHOP_COUNTS
 from .geo import FloatArray, distance_matrix
 
 IntArray = NDArray[np.int64]
@@ -63,8 +64,19 @@ class Network:
     epos_ids: tuple[str, ...]
     shop_coordinates: FloatArray
     existing: IntArray
+    """Existing depot of each shop, modelled where the source locations are not reliable."""
+
+    recorded: IntArray
+    """Existing depot of each shop as coded in the source."""
+
     monthly_demand: dict[str, FloatArray]
+    source_monthly_demand: dict[str, FloatArray]
+    """Monthly records as supplied, out of step with the shops. For validation only."""
+
     source_mean_demand: FloatArray
+    demand_filed_under: tuple[str | None, ...]
+    """Shop code beside each shop's records in the source, or ``None`` if it has no record."""
+
     road: RoadData
     metric: Metric = Metric.ROAD
 
@@ -112,8 +124,14 @@ class Network:
 
     @cached_property
     def mean_demand(self) -> FloatArray:
-        """Mean monthly demand per shop, always derived from the monthly records."""
+        """Mean monthly demand per shop, always derived from the monthly figures."""
         return np.mean(list(self.monthly_demand.values()), axis=0)
+
+    @cached_property
+    def modelled(self) -> BoolArray:
+        """Shops whose existing depot is modelled: those recorded at a city depot."""
+        codes = [self.depot_codes.index(code) for code in MODELLED_SHOP_COUNTS]
+        return np.isin(self.recorded, codes)
 
     def demand(self, period: str) -> FloatArray:
         """Demand for ``YYYY-MM``, or the monthly mean for ``"mean"``."""

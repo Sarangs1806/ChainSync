@@ -106,7 +106,7 @@ def test_distance_limit_is_respected_and_overload_stays_visible(network):
     extra = plan.assigned_km - network.distances.min(axis=1)
     assert extra.max() <= 2.0 + 1e-9
     assert not plan.feasible
-    assert plan.overloaded == ("TSY",)
+    assert plan.overloaded == ("VDK", "TSY")
 
 
 def test_penalised_search_never_raises_its_objective(network, baseline):
@@ -187,10 +187,11 @@ def test_invalid_settings_are_refused(changes):
 def test_headline_figures_match_the_documents(network, straight):
     """README.md and docs/VALIDATION.md quote these totals."""
     expected = {
-        Method.EXISTING: (14_322, 11_346),
+        Method.RECORDED: (14_322, 11_346),
+        Method.EXISTING: (13_585, 10_672),
         Method.NEAREST: (11_342, 8_709),
-        Method.HEURISTIC: (11_804, 9_083),
-        Method.EXACT: (11_712, 9_012),
+        Method.HEURISTIC: (11_777, 9_053),
+        Method.EXACT: (11_659, 8_953),
     }
     for method, (by_road, by_line) in expected.items():
         # Two exact plans can differ within the solver's 0.1% tolerance.

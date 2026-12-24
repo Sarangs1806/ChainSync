@@ -37,7 +37,11 @@ depot = network.depots[base.assignment[index]]
 slots = st.columns(4)
 common.fact(slots[0], "Depot in the baseline plan", depot.name)
 common.fact(slots[1], "Distance", f"{base.assigned_km[index]:.1f} km")
-common.fact(slots[2], "Existing depot", network.depots[network.existing[index]].name)
+common.fact(
+    slots[2],
+    "Existing depot, modelled" if network.modelled[index] else "Existing depot",
+    network.depots[network.existing[index]].name,
+)
 common.fact(slots[3], "Delivery partner", network.shop_ids[partner] if partner >= 0 else "None")
 
 gap_m, water = network.road.gap_km[index] * 1000, network.road.water[index]
@@ -47,6 +51,13 @@ if water or gap_m > REMOTE_GAP_M:
         f"The recorded location of this shop is {place}. Its road distance is measured from the "
         f"nearest road, {gap_m:,.0f} m away. Check the coordinates.",
         icon=":material/wrong_location:",
+    )
+
+if network.modelled[index]:
+    st.caption(
+        f"The source codes this shop to {network.depot_codes[network.recorded[index]]}. Its "
+        "location looks generated, so its existing depot is modelled and its distances are "
+        "provisional."
     )
 
 stock_side, info_side = st.columns([1, 1], gap="large")
@@ -123,3 +134,11 @@ with info_side:
         ),
         "shop_demand",
     )
+    filed_under = network.demand_filed_under[index]
+    if filed_under is None:
+        st.caption(
+            "Estimated: the source has a mean for this shop but no monthly records. The mean is "
+            "spread over the months like the rest of its office."
+        )
+    elif filed_under != shop_id:
+        st.caption(f"In the source workbook these records stand beside shop {filed_under}.")

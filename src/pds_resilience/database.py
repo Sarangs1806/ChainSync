@@ -13,14 +13,17 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from .alignment import NO_RECORD, locate_records, realign
+from .baseline import compact_assignment
 from .config import (
     DATABASE_PATH,
+    MODELLED_SHOP_COUNTS,
     RAW_DATA_DIR,
     ROAD_ACCESS_PATH,
     ROAD_MATRIX_PATH,
     SCHEMA_PATH,
 )
-from .geo import FloatArray
+from .geo import FloatArray, distance_matrix
 from .network import Depot, Metric, Network, RoadData
 from .quality import assess
 
@@ -107,7 +110,7 @@ def read_shops(raw_dir: Path) -> pd.DataFrame:
             "epos_id": shop_id.map(crosswalk).fillna(shop_id),
             "latitude": frame["Latitude"].astype(float),
             "longitude": frame["Longitude"].astype(float),
-            "existing_depot_code": frame["Depot"].str.replace("DPT_", "", regex=False),
+            "recorded_depot_code": frame["Depot"].str.replace("DPT_", "", regex=False),
             "source_mean_demand_kg": frame["Demand"].astype(float),
             "source_row": range(1, len(frame) + 1),
         }
@@ -133,6 +136,42 @@ def read_monthly_demand(raw_dir: Path) -> pd.DataFrame:
     if long["demand_kg"].isna().any():
         raise DataError("shop_monthly_demand.xlsx has blank demand values.")
     return long
+
+
+def correct_demand(shops: pd.DataFrame, source: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Move the monthly records to the shops they belong to, keeping the supplied figures beside."""
+    ids = shops["shop_id"].to_numpy()
+    wide = source.pivot(index="shop_id", columns="period", values="demand_kg").reindex(ids)
+    if wide.isna().any().any():
+        raise DataError("Some shops have no demand value for one or more months.")
+    months = wide.to_numpy(float)
+    supplied = shops["source_mean_demand_kg"].to_numpy(float)
+    rows = locate_records(months, supplied)
+    office = shops["recorded_depot_code"].to_numpy(str)
+    wide.loc[:, :] = realign(months, rows, supplied, office)
+    corrected = wide.reset_index().melt(id_vars="shop_id", value_name="demand_kg")
+    monthly = corrected.merge(
+        source.rename(columns={"demand_kg": "source_demand_kg"}), on=["shop_id", "period"]
+    )
+    filed_under = [ids[row] if row != NO_RECORD else None for row in rows]
+    return shops.assign(demand_filed_under=filed_under), monthly
+
+
+def add_existing_depots(depots: pd.DataFrame, shops: pd.DataFrame) -> pd.DataFrame:
+    """Add the existing depot of each shop: as recorded, or modelled for the city depots."""
+    codes = depots["depot_code"].tolist()
+    # Straight lines give unbroken service areas. By road the total is within 0.1% of the shortest.
+    distances = distance_matrix(
+        shops[["latitude", "longitude"]].to_numpy(float),
+        depots[["latitude", "longitude"]].to_numpy(float),
+    )
+    recorded = shops["recorded_depot_code"].map(codes.index).to_numpy(np.int64)
+    counts = {codes.index(code): count for code, count in MODELLED_SHOP_COUNTS.items()}
+    try:
+        existing = compact_assignment(distances, recorded, counts)
+    except ValueError as error:
+        raise DataError(f"{error} Update MODELLED_SHOP_COUNTS in config.py.") from error
+    return shops.assign(existing_depot_code=np.array(codes)[existing])
 
 
 def read_road_sample(raw_dir: Path) -> pd.DataFrame:
@@ -187,9 +226,10 @@ def build_database(
     """
     depots = read_depots(raw_dir)
     shops = read_shops(raw_dir)
-    monthly = read_monthly_demand(raw_dir)
+    shops, monthly = correct_demand(shops, read_monthly_demand(raw_dir))
     road = read_road_sample(raw_dir)
     access = read_road_access(depots, shops, road_access_path)
+    shops = add_existing_depots(depots, shops)
     findings = assess(
         depots, shops, monthly, _with_model(road, shops), read_crosswalk(raw_dir), access
     )
@@ -257,10 +297,13 @@ def load_network(path: Path = DATABASE_PATH, metric: Metric = Metric.ROAD) -> Ne
     depots = read_table("depot", path).sort_values("sort_order")
     shops = read_table("shop", path).sort_values("source_row").reset_index(drop=True)
     monthly = read_table("monthly_demand", path)
-    wide = monthly.pivot(index="shop_id", columns="period", values="demand_kg")
-    wide = wide.reindex(shops["shop_id"])
-    if wide.isna().any().any():
-        raise DataError("Some shops have no demand value for one or more months.")
+
+    def by_period(column: str) -> dict[str, FloatArray]:
+        wide = monthly.pivot(index="shop_id", columns="period", values=column)
+        wide = wide.reindex(shops["shop_id"])
+        if wide.isna().any().any():
+            raise DataError("Some shops have no demand value for one or more months.")
+        return {period: wide[period].to_numpy(float) for period in sorted(wide)}
 
     shop_coordinates = shops[["latitude", "longitude"]].to_numpy(float)
     codes = depots["depot_code"].tolist()
@@ -283,8 +326,13 @@ def load_network(path: Path = DATABASE_PATH, metric: Metric = Metric.ROAD) -> Ne
         epos_ids=tuple(shops["epos_id"]),
         shop_coordinates=shop_coordinates,
         existing=shops["existing_depot_code"].map(codes.index).to_numpy(np.int64),
-        monthly_demand={period: wide[period].to_numpy(float) for period in sorted(wide)},
+        recorded=shops["recorded_depot_code"].map(codes.index).to_numpy(np.int64),
+        monthly_demand=by_period("demand_kg"),
+        source_monthly_demand=by_period("source_demand_kg"),
         source_mean_demand=shops["source_mean_demand_kg"].to_numpy(float),
+        demand_filed_under=tuple(
+            code if isinstance(code, str) else None for code in shops["demand_filed_under"]
+        ),
         road=RoadData(
             from_depot=km[:n, n:].T,
             between_shops=km[n:, n:],

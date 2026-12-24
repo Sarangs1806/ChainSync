@@ -140,7 +140,7 @@ def reproduction_table(network: Network) -> pd.DataFrame:
             "Shops moved over 12 months",
             sum(PHASE4_MONTHLY_MOVES.values()),
             sum(
-                phase4_monthly_moves(network, six.assignment, network.demand(period))
+                phase4_monthly_moves(network, six.assignment, network.source_monthly_demand[period])
                 for period in PHASE4_MONTHLY_MOVES
             ),
         ),
@@ -180,7 +180,7 @@ def correction_table(network: Network) -> pd.DataFrame:
             peak(original.assignment),
         ),
         (
-            "Mean demand recalculated from the months",
+            "Demand records moved to their shops",
             aligned.corrected_km,
             direct(aligned.assignment),
             peak(aligned.assignment),

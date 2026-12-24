@@ -67,7 +67,19 @@ strict limit: a depot may never exceed it, however low the penalised cost.
 
 ## 4. Assignment methods
 
-**Existing assignment.** The depot recorded for each shop in the source data.
+**Existing (modelled).** The present network. The 589 shops of Koyilandy, Vadakara and Thamarassery keep
+their recorded depot. The locations of the 375 shops of the three Kozhikode city depots look generated,
+so their recorded codes form no service area. For them the existing assignment is modelled: with $n_j$
+the number of shops city depot $j$ serves (thesis table 5.1),
+
+$$\min \sum_{i,j} d_{ij}x_{ij} \quad\text{subject to}\quad \sum_j x_{ij} = 1,\quad \sum_i x_{ij} = n_j,\quad x_{ij}\in\{0,1\}$$
+
+This is the transportation problem, solved exactly [13], with $d$ measured by straight line so
+that each depot gets one unbroken area. It is the shortest assignment with those counts, and by road it
+is within 0.1% of the shortest, so a saving measured against it is a cautious one. `docs/VALIDATION.md`,
+section 2.4, gives the evidence.
+
+**Recorded codes.** The depot codes exactly as supplied, for reference.
 
 **Nearest depot.** Each shop goes to its closest depot. Capacity is ignored, so this is the shortest
 total distance any plan could have.
@@ -85,7 +97,7 @@ total distance any plan could have.
 $$\min \sum_{i,j} d_{ij}x_{ij} \quad\text{subject to}\quad \sum_j x_{ij} = 1,\quad \sum_i q_i x_{ij} \le C_j,\quad x_{ij}\in\{0,1\}$$
 
 It is solved with HiGHS [2] to within 0.1% of the proven optimum. Its purpose is to show how good the
-heuristic is: on mean demand the heuristic is 0.8% longer than the
+heuristic is: on mean demand the heuristic is 1.0% longer than the
 optimum.
 
 ## 5. Trade-off between distance and balance
@@ -187,11 +199,13 @@ setting for the capacity of a new site. The defaults are in `src/pds_resilience/
 - Road distance is the shortest drive on the mapped roads. It ignores travel time, traffic, turn
   restrictions, and road width or weight limits that are not on the map. For 30 Koyilandy shops with a
   measured road distance, the total is 2% shorter than measured, and single shops differ by up to 16%.
+- The locations of the 375 city shops look generated, so every distance for them is provisional.
 - A shop with wrong coordinates has a wrong distance. If it is recorded in a river, the nearest road may
   be on the wrong bank.
 - Distance is measured per run, not per tonne. A shop that needs two vehicle loads counts once.
 - Capacity is treated as monthly throughput. Stock carried between months is not modelled.
-- Demand is recorded demand from September 2024 to August 2025, not a forecast.
+- Demand is recorded demand from September 2024 to August 2025, not a forecast. The records were moved
+  back to their shops, and the monthly figures of 23 shops are estimates (`docs/VALIDATION.md`, 2.2).
 - Road closures, vehicle numbers, driver hours, costs and contracts are outside the model.
 
 Use the results to compare options. Confirm them on the ground before changing a supply order.
@@ -224,3 +238,5 @@ Use the results to compare options. Confirm them on the ground before changing a
     1, 269–271.
 12. Teitz, M. B. and Bart, P. (1968). Heuristic methods for estimating the generalized vertex median of
     a weighted graph. *Operations Research*, 16(5), 955–961.
+13. Crouse, D. F. (2016). On implementing 2D rectangular assignment algorithms. *IEEE Transactions on
+    Aerospace and Electronic Systems*, 52(4), 1679–1696.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
+from .config import MODELLED_SHOP_COUNTS
 from .network import MEAN_PERIOD, Metric, Network
 from .planning import Plan
 from .scenario import ScenarioResult
@@ -18,6 +19,17 @@ def period_label(period: str) -> str:
 def distance_basis(network: Network) -> str:
     kind = "road" if network.metric is Metric.ROAD else "straight-line"
     return f"One-way {kind} distance"
+
+
+def existing_note(network: Network) -> str:
+    """What the existing assignment is. Shown wherever a figure is measured against it."""
+    counts = ", ".join(f"{code} {count}" for code, count in MODELLED_SHOP_COUNTS.items())
+    return (
+        f"The existing assignment is modelled for the {network.modelled.sum()} shops of the three "
+        f"Kozhikode city depots, because their locations in the source look generated. It is the "
+        f"most compact arrangement with the shop counts of the thesis ({counts}). The "
+        "other shops keep their recorded depot."
+    )
 
 
 def capacity_sentence(plan: Plan) -> str:

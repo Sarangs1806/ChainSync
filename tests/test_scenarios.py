@@ -81,7 +81,10 @@ def test_phase4_files_are_reproduced(network):
     assert reproduction_table(network)["matches"].all()
     six = phase4_pair_first(network, network.source_mean_demand)
     for period, moves in PHASE4_MONTHLY_MOVES.items():
-        assert phase4_monthly_moves(network, six.assignment, network.demand(period)) == moves
+        assert (
+            phase4_monthly_moves(network, six.assignment, network.source_monthly_demand[period])
+            == moves
+        )
 
 
 def test_elbow_rule_on_a_known_curve():
@@ -157,6 +160,13 @@ def test_reports_open_and_agree_with_the_plan(network, baseline):
     assert len(moved) == result.moved
     shops = pd.read_excel(BytesIO(plan_workbook(baseline)), sheet_name="Shops")
     assert shops["Demand kg"].sum() == pytest.approx(network.mean_demand.sum())
+
+
+def test_exports_say_that_the_existing_assignment_is_modelled(network, baseline):
+    existing = make_plan(network, Method.EXISTING)
+    for workbook in (plan_workbook(existing), plan_workbook(baseline, existing)):
+        summary = pd.read_excel(BytesIO(workbook), sheet_name="Summary")
+        assert "modelled" in summary.set_index("Item").loc["Existing assignment", "Value"]
 
 
 def test_state_store(tmp_path, network, baseline):

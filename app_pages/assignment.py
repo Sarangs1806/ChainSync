@@ -1,7 +1,7 @@
 import pandas as pd
 import streamlit as st
 
-from pds_resilience.labels import capacity_sentence, period_label
+from pds_resilience.labels import capacity_sentence, existing_note, period_label
 from pds_resilience.network import MEAN_PERIOD
 from pds_resilience.planning import Method
 from pds_resilience.reports import plan_workbook
@@ -11,7 +11,7 @@ _, config = common.current()
 network = common.network()
 
 st.title("Depot assignment")
-st.markdown("Compare four ways to decide which depot serves each shop.")
+st.markdown("Compare the present network with three ways to decide which depot serves each shop.")
 period = st.selectbox(
     "Demand",
     [MEAN_PERIOD, *network.periods],
@@ -68,6 +68,7 @@ with right:
         "Delivery distance pairs nearby shops on one vehicle. Tonne-km weighs each "
         "kilometre by the load carried."
     )
+    st.caption(existing_note(network) + " Recorded codes are the depot codes as supplied.")
 
 st.divider()
 st.subheader("Distance against balance")
@@ -118,7 +119,7 @@ with shop_tab:
         ],
         "assignment_shops",
     )
-    st.caption("From is the depot in the existing assignment.")
+    st.caption("From is the depot in the modelled existing assignment.")
 st.download_button(
     "Download this plan (Excel)",
     data=lambda: plan_workbook(plan, plans[Method.EXISTING]),

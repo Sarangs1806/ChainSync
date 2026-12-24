@@ -25,10 +25,14 @@ Plans can be downloaded as Excel workbooks, and closure scenarios as PDF reports
 
 | Plan | Road distance | Straight line | Fullest depot, by road |
 |---|---:|---:|---:|
-| Existing assignment | 14,322 km | 11,346 km | 143% |
-| Nearest depot, capacity ignored | 11,342 km | 8,709 km | 144% |
-| **Penalty heuristic** | **11,804 km** | **9,083 km** | **100%** |
-| Exact optimum | 11,712 km | 9,012 km | 100% |
+| Existing (modelled) | 13,585 km | 10,672 km | 95% |
+| Nearest depot, capacity ignored | 11,342 km | 8,709 km | 137% |
+| **Penalty heuristic** | **11,777 km** | **9,053 km** | **100%** |
+| Exact optimum | 11,659 km | 8,953 km | 100% |
+
+The existing assignment is **modelled** for the 375 shops of the three Kozhikode city depots, because
+their locations in the source data look generated. All distances for these shops are provisional until
+surveyed coordinates are available.
 
 The thesis measures straight lines. The app measures by road unless the Distance setting is changed.
 Some of these figures differ from the thesis, and some points in the source data need confirmation.
@@ -81,6 +85,7 @@ src/pds_resilience/     Planning engine, independent of the interface
     pairing, planning   Delivery pairing and plan measures
     siting              Capacitated clustering for new depot sites
     scenario, tradeoff  Closures, monthly demand and trade-off curves
+    alignment, baseline Demand realignment and the modelled existing assignment
     database, quality   Database build and data checks
     validation          Reproduction of the Phase 4 results
     reports/, ui/       Excel and PDF exports, charts and maps

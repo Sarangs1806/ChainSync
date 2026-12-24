@@ -19,6 +19,10 @@ RUNTIME_DATABASE_PATH = PROJECT_ROOT / "runtime" / "planner_state.db"
 KM_PER_DEGREE_LATITUDE = 110.574
 KM_PER_DEGREE_LONGITUDE_AT_EQUATOR = 111.320
 
+MODELLED_SHOP_COUNTS = {"CNK": 209, "CSK": 89, "TKD": 77}
+"""Shops served today by the three Kozhikode city depots (thesis table 5.1). The locations of their
+shops are not reliable, so the existing assignment is modelled for them. See ``baseline.py``."""
+
 
 @dataclass(frozen=True, slots=True)
 class PlannerConfig:

@@ -2,13 +2,129 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import numpy as np
 import pandas as pd
 
-from .config import KM_PER_DEGREE_LATITUDE, KM_PER_DEGREE_LONGITUDE_AT_EQUATOR
+from .alignment import pattern_fit
+from .config import (
+    KM_PER_DEGREE_LATITUDE,
+    KM_PER_DEGREE_LONGITUDE_AT_EQUATOR,
+    MODELLED_SHOP_COUNTS,
+)
+from .geo import FloatArray, distance_matrix
 
 REMOTE_GAP_M = 200
 """Shops further than this from a mapped road are listed for checking."""
+
+_Add = Callable[[str, str, str, str, str], None]
+
+
+def _by_shop(shops: pd.DataFrame, monthly: pd.DataFrame, column: str) -> FloatArray:
+    wide = monthly.pivot(index="shop_id", columns="period", values=column)
+    return wide.reindex(shops["shop_id"]).to_numpy(float)
+
+
+def _check_demand(shops: pd.DataFrame, monthly: pd.DataFrame, add: _Add) -> None:
+    supplied = shops["source_mean_demand_kg"].to_numpy(float)
+    source = _by_shop(shops, monthly, "source_demand_kg")
+    agree = np.isclose(source.mean(axis=1), supplied, atol=0.01)
+    filed_under = shops["demand_filed_under"]
+    if (filed_under == shops["shop_id"]).all():
+        add(
+            "mean-demand",
+            "pass" if agree.all() else "medium",
+            "Supplied mean demand against the monthly records",
+            f"{agree.sum()} of {len(shops)} shops agree.",
+            "The monthly records are used as supplied.",
+        )
+        return
+
+    office = shops["recorded_depot_code"].to_numpy(str)
+    corrected = _by_shop(shops, monthly, "demand_kg")
+    found = filed_under.notna().to_numpy()
+    exact = np.isclose(corrected.mean(axis=1), supplied, atol=0.01) & found
+    _, chance_before = pattern_fit(source, office)
+    _, chance_after = pattern_fit(corrected[found], office[found])
+    first = shops.iloc[0]
+    add(
+        "demand-misfiled",
+        "high",
+        "Monthly demand was filed under the wrong shops",
+        f"As supplied, the mean demand agrees with the 12 monthly values for {agree.sum()} of "
+        f"{len(shops)} shops. For {exact.sum()} shops it is exactly the mean of the records filed "
+        f"under another shop, in long unbroken blocks. Example: the records of "
+        f"{first['shop_id']} are filed under {first['demand_filed_under']}. Shops of one office "
+        f"share a seasonal pattern, which shows the side that moved: with the records as filed, "
+        f"{chance_before:.0%} of all possible shifts match the offices at least as well, so the "
+        f"filing is no better than chance. Moved beside their own mean, only {chance_after:.1%} "
+        "do.",
+        f"The records of {found.sum()} shops were moved to the shop they belong to. "
+        f"{(~found).sum()} Thamarassery shops have a supplied mean but no records: their mean is "
+        "spread over the months like the rest of that office. The supplied workbook is unchanged. "
+        "Confirm a few shops on the ePOS portal before publishing.",
+    )
+
+
+def _check_city_shops(
+    depots: pd.DataFrame, shops: pd.DataFrame, monthly: pd.DataFrame, add: _Add
+) -> None:
+    city = shops["recorded_depot_code"].isin(list(MODELLED_SHOP_COUNTS)).to_numpy()
+    points = shops[["latitude", "longitude"]].to_numpy(float)
+    office = shops["recorded_depot_code"].to_numpy(str)
+
+    def spacing(chosen: np.ndarray) -> tuple[FloatArray, float]:
+        """Distance to the nearest other shop, and share of the five nearest in the same office."""
+        between = distance_matrix(points[chosen], points[chosen])
+        np.fill_diagonal(between, np.inf)
+        nearest = np.argsort(between, axis=1)[:, :5]
+        same = office[chosen][nearest] == office[chosen][:, None]
+        return between.min(axis=1), float(same.mean())
+
+    city_gap, city_same = spacing(city)
+    other_gap, other_same = spacing(~city)
+    add(
+        "city-locations",
+        "high",
+        f"The locations of {city.sum()} Kozhikode city shops look generated, not surveyed",
+        f"These are the shops coded CNK, CSK and TKD. No two are closer than "
+        f"{city_gap.min():.2f} km, although {(other_gap < city_gap.min()).mean():.0%} of the other "
+        f"shops are closer than that to a neighbour. They are spread evenly, and their "
+        f"coordinates carry up to 15 decimals against mostly 6 or 7 elsewhere. The locations also "
+        f"have no link with the depot: {city_same:.0%} of a city shop's five nearest neighbours "
+        f"share its depot, against {other_same:.0%} for the other shops.",
+        "The locations are used as supplied, because the files hold no others. Every distance for "
+        "these shops is therefore provisional. Replace them with surveyed coordinates before "
+        "using the plan for a supply order.",
+    )
+
+    demand = _by_shop(shops, monthly, "demand_kg").mean(axis=1)
+    capacity = depots.set_index("depot_code")["capacity_kg"]
+
+    def use(column: str) -> str:
+        load = pd.Series(demand).groupby(shops[column].to_numpy()).sum()
+        return ", ".join(
+            f"{code} {load[code] / capacity[code]:.0%}" for code in MODELLED_SHOP_COUNTS
+        )
+
+    counts = pd.Series(office).value_counts()
+    add(
+        "existing-assignment",
+        "medium",
+        "The existing assignment of the city shops is modelled",
+        "The recorded codes mix the three city depots shop by shop, because the locations "
+        "look generated. The thesis gives "
+        + ", ".join(f"{code} {count}" for code, count in MODELLED_SHOP_COUNTS.items())
+        + " shops; the source codes give "
+        + ", ".join(f"{code} {counts[code]}" for code in MODELLED_SHOP_COUNTS)
+        + f". Share of capacity used under the recorded codes: {use('recorded_depot_code')}.",
+        "The city shops get the shortest total distance, by straight line, that keeps the shop "
+        "counts of the thesis. Almost nothing with these counts is shorter, so savings against it "
+        "are cautious. "
+        f"Capacity used: {use('existing_depot_code')}. The recorded codes stay available as "
+        '"Recorded codes". Replace the model when the official shop list is available.',
+    )
 
 
 def assess(
@@ -36,53 +152,8 @@ def assess(
             }
         )
 
-    mean = monthly.groupby("shop_id")["demand_kg"].mean().reindex(shops["shop_id"]).to_numpy()
-    supplied = shops["source_mean_demand_kg"].to_numpy()
-    agree = np.isclose(mean, supplied, atol=0.01)
-    elsewhere = np.isin(supplied.round(2), mean.round(2)) & ~agree
-    if agree.all():
-        add(
-            "mean-demand",
-            "pass",
-            "Supplied mean demand matches the monthly records",
-            f"All {len(shops)} shops agree.",
-            "None needed.",
-        )
-    else:
-        first = shops["shop_id"].iloc[0]
-        correlation = np.corrcoef(mean, supplied)[0, 1]
-        add(
-            "mean-demand",
-            "high",
-            "Mean demand and monthly demand disagree shop by shop",
-            f"The supplied mean agrees with the 12 monthly values for {agree.sum()} of "
-            f"{len(shops)} shops (correlation {correlation:.2f}). For {elsewhere.sum()} shops the "
-            f"supplied mean is exactly the mean of a different shop, so one of the two tables was "
-            f"sorted without its shop codes. Example: {first} has a supplied mean of "
-            f"{supplied[0]:,.0f} kg, but its monthly values average {mean[0]:,.0f} kg.",
-            "The planner recalculates every mean from the monthly records, so all results share "
-            "one source. The supplied column is kept for audit and is used only to reproduce the "
-            "earlier results. The files cannot show which table is the misplaced one: check a few "
-            "shops against the ePOS portal before publishing.",
-        )
-
-    load = pd.Series(mean).groupby(shops["existing_depot_code"].to_numpy()).sum()
-    capacity = depots.set_index("depot_code")["capacity_kg"]
-    use = (load / capacity).dropna()
-    over = use[use > 1].sort_values(ascending=False)
-    if len(over):
-        add(
-            "existing-overload",
-            "medium",
-            "The recorded existing assignment exceeds some capacities",
-            "Mean demand as a share of capacity: "
-            + ", ".join(f"{code} {value:.0%}" for code, value in over.items())
-            + ". The thesis tables give 77 shops to TSO Kozhikode and 209 to CRO North, while the "
-            "source codes give 209 to TKD (TSO) and 77 to CNK (CRO North).",
-            "The source codes are used as recorded. They affect the existing assignment only, not "
-            "the optimised plans. Confirm the two depot labels, or their capacities, with the "
-            "Civil Supplies office.",
-        )
+    _check_demand(shops, monthly, add)
+    _check_city_shops(depots, shops, monthly, add)
 
     merged = shops.merge(crosswalk, on="shop_id", suffixes=("", "_other"))
     shift = np.hypot(

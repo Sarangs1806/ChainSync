@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.2.0 (2026-12-23)
+
+### Fixed
+
+- The monthly demand records stood beside the wrong shops. They are moved to the shop they belong to,
+  recognised by the supplied mean. The monthly figures of 23 shops without records are estimated.
+- The map of the existing assignment no longer mixes the three Kozhikode city depots.
+
+### Changed
+
+- The existing assignment is modelled for the 375 city shops, whose locations look generated, and is
+  labelled as a model in the app and the exports. The codes as supplied stay available as "Recorded
+  codes".
+- All results are recalculated. The saving is 13% by road against the modelled existing assignment.
+  Version 1.1.0 reported 18% against the recorded codes.
+
+### Added
+
+- Data findings on the misfiled demand, the city locations and the modelled assignment.
+
 ## 1.1.0 (2026-12-23)
 
 ### Added

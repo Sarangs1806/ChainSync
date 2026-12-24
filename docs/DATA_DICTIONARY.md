@@ -30,8 +30,10 @@ new one is complete. The definition is in `database/schema.sql`.
 | `shop_id` | text, key | Local shop code, or the ePOS number where no local code exists |
 | `epos_id` | text | ePOS shop number |
 | `latitude`, `longitude` | real | Degrees |
-| `existing_depot_code` | text, refers to `depot` | Depot recorded in the source |
-| `source_mean_demand_kg` | real | Mean demand as supplied. **Not used for planning**; see `docs/VALIDATION.md`, section 2.2 |
+| `recorded_depot_code` | text, refers to `depot` | Depot coded in the source |
+| `existing_depot_code` | text, refers to `depot` | Existing depot: as recorded, but **modelled** for the shops coded CNK, CSK and TKD; see `docs/VALIDATION.md`, section 2.4 |
+| `source_mean_demand_kg` | real | Mean demand as supplied. It identifies the monthly records of each shop; see section 2.2 |
+| `demand_filed_under` | text or empty | Shop code beside this shop's monthly records in the workbook. Empty when it has no records and the months are estimated |
 | `source_row` | integer | Row order in the source file |
 
 ### `monthly_demand` (11,568 rows)
@@ -40,7 +42,8 @@ new one is complete. The definition is in `database/schema.sql`.
 |---|---|---|
 | `shop_id` | text, key, refers to `shop` | Shop |
 | `period` | text, key | Month as `YYYY-MM`, from 2024-09 to 2025-08 |
-| `demand_kg` | real | Demand in that month, kg |
+| `demand_kg` | real | Demand in that month, kg, after the records were moved to their shops |
+| `source_demand_kg` | real | Figure beside this shop in the workbook. Used only to reproduce the earlier results |
 
 ### `road_distance_sample` (30 rows)
 
